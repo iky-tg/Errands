@@ -787,7 +787,7 @@ void errands_task_list_update(ErrandsTaskList *self) {
       if (errands_data_is_completed(task)) completed++;
       total++;
     }
-    const char *subtitle = tmp_str_printf("Completed: %d / %d", completed, total);
+    const char *subtitle = tmp_str_printf(_("Completed: %d / %d"), completed, total) /* Fork: now translatable */;
     adw_window_title_set_subtitle(ADW_WINDOW_TITLE(self->title), subtitle);
   } break;
   }

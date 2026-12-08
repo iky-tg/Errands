@@ -14,6 +14,7 @@
 #include "sidebar.h"
 #include "state.h"
 #include "sync.h"
+#include "tray.h"
 #include "ui-state.h"
 #include "utils.h"
 #include "window.h"
@@ -60,6 +61,9 @@ static void startup(GApplication *app) {
     g_application_quit(app);
     return;
   }
+
+  // Fork: icon in the system tray (left click: show window, right click: Open / Quit menu)
+  errands_tray_init();
 }
 
 static void activate(GtkApplication *app) {

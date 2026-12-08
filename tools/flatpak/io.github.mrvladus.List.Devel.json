@@ -11,6 +11,7 @@
     "--share=ipc",
     "--share=network",
     "--talk-name=org.freedesktop.secrets",
+    "--talk-name=org.kde.StatusNotifierWatcher",
     "--talk-name=org.gnome.OnlineAccounts",
     "--talk-name=org.gnome.evolution.dataserver.Sources5",
     "--talk-name=org.gnome.evolution.dataserver.Calendar8",

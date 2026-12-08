@@ -742,3 +742,156 @@ msgstr "Appliquer aux sous-tâches"
 
 msgid "Including their own sub-tasks"
 msgstr "Y compris leurs propres sous-tâches"
+
+# Fork: translations completed for strings missing from the original French file
+msgid "Select Color"
+msgstr "Choisir une couleur"
+
+msgid "Every second"
+msgid_plural "Every %d seconds"
+msgstr[0] "Chaque seconde"
+msgstr[1] "Toutes les %d secondes"
+
+msgid "Every minute"
+msgid_plural "Every %d minutes"
+msgstr[0] "Chaque minute"
+msgstr[1] "Toutes les %d minutes"
+
+msgid "Every hour"
+msgid_plural "Every %d hours"
+msgstr[0] "Chaque heure"
+msgstr[1] "Toutes les %d heures"
+
+msgid "Every day"
+msgid_plural "Every %d days"
+msgstr[0] "Chaque jour"
+msgstr[1] "Tous les %d jours"
+
+msgid "Every week"
+msgid_plural "Every %d weeks"
+msgstr[0] "Chaque semaine"
+msgstr[1] "Toutes les %d semaines"
+
+msgid "Every month"
+msgid_plural "Every %d months"
+msgstr[0] "Chaque mois"
+msgstr[1] "Tous les %d mois"
+
+msgid "Every year"
+msgid_plural "Every %d years"
+msgstr[0] "Chaque année"
+msgstr[1] "Tous les %d ans"
+
+msgid "Run in the Background"
+msgstr "Fonctionner en arrière-plan"
+
+msgid "Toggle Search"
+msgstr "Afficher / masquer la recherche"
+
+msgid "New Toplevel Task"
+msgstr "Nouvelle tâche principale"
+
+msgid "Switch to the next Task List"
+msgstr "Passer à la liste de tâches suivante"
+
+msgid "Switch to the previous Task List"
+msgstr "Passer à la liste de tâches précédente"
+
+msgid "Toggle sidebar"
+msgstr "Afficher / masquer la barre latérale"
+
+msgid "Open Task List Menu"
+msgstr "Ouvrir le menu de la liste de tâches"
+
+msgid "Open \"Sort / Filter\" Menu"
+msgstr "Ouvrir le menu « Trier / Filtrer »"
+
+msgid "Add Task List (Ctrl+L)"
+msgstr "Ajouter une liste de tâches (Ctrl+L)"
+
+msgid "Only .ics files are supported"
+msgstr "Seuls les fichiers .ics sont pris en charge"
+
+msgid "Can't load list. It's incorrect or already exists"
+msgstr "Impossible de charger la liste. Elle est incorrecte ou existe déjà"
+
+msgid "Sync Failed"
+msgstr "Échec de la synchronisation"
+
+msgid "Can't make task a sub-task of itself."
+msgstr "Une tâche ne peut pas être sa propre sous-tâche."
+
+msgid " until %s"
+msgstr " jusqu’au %s"
+
+msgid " once"
+msgid_plural " %d times"
+msgstr[0] " une fois"
+msgstr[1] " %d fois"
+
+msgctxt "Priority"
+msgid "Low"
+msgstr "Basse"
+
+msgctxt "Priority"
+msgid "Medium"
+msgstr "Moyenne"
+
+msgctxt "Priority"
+msgid "High"
+msgstr "Haute"
+
+msgctxt "Priority"
+msgid "None"
+msgstr "Aucune"
+
+msgid "Toggle Sidebar (Ctrl+B)"
+msgstr "Afficher / masquer la barre latérale (Ctrl+B)"
+
+msgid "Sort / Filter (Ctrl+Shift+F)"
+msgstr "Trier / Filtrer (Ctrl+Maj+F)"
+
+msgid "Task List Menu (Ctrl+M)"
+msgstr "Menu de la liste de tâches (Ctrl+M)"
+
+msgid "<i>Ctrl+Return</i> - Insert new line\n\n<b>Inline properties syntax:</b>\n\n<b>##tag</b>  Add tag.\n<b>#pN</b>     Set priority. <b>N</b> is number in range <b>0..9</b>."
+msgstr "<i>Ctrl+Entrée</i> - Insérer une nouvelle ligne\n\n<b>Propriétés à saisir dans le texte :</b>\n\n<b>##étiquette</b>  Ajouter une étiquette.\n<b>#pN</b>     Définir la priorité. <b>N</b> est un nombre de <b>0 à 9</b>."
+
+msgid "Description"
+msgstr "Description"
+
+msgid "Undo Changes"
+msgstr "Annuler les modifications"
+
+msgid "Level"
+msgstr "Niveau"
+
+msgid "Color"
+msgstr "Couleur"
+
+msgid "Task Accent Color"
+msgstr "Couleur d’accent de la tâche"
+
+msgid "Clear Color"
+msgstr "Effacer la couleur"
+
+msgid "Expand Sub-Tasks"
+msgstr "Déplier les sous-tâches"
+
+msgid "Open Properties"
+msgstr "Ouvrir les propriétés"
+
+msgid "Uncompleted Sub-Tasks"
+msgstr "Sous-tâches non terminées"
+
+msgid "Task Menu"
+msgstr "Menu de la tâche"
+
+msgid "Add new Sub-Task.\n\n<i>Ctrl+Return</i> - Insert new line.\n\n<b>Inline properties syntax:</b>\n\n<b>##tag</b>  Add tag.\n<b>#pN</b>     Set priority. <b>N</b> is number in range <b>0..9</b>."
+msgstr "Ajouter une sous-tâche.\n\n<i>Ctrl+Entrée</i> - Insérer une nouvelle ligne.\n\n<b>Propriétés à saisir dans le texte :</b>\n\n<b>##étiquette</b>  Ajouter une étiquette.\n<b>#pN</b>     Définir la priorité. <b>N</b> est un nombre de <b>0 à 9</b>."
+
+msgid "Completed: %d / %d"
+msgstr "Terminées : %d / %d"
+
+msgid "Open"
+msgstr "Ouvrir"
