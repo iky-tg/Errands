@@ -705,3 +705,34 @@ msgstr "Étiquettes"
 #: src/window.blp:111
 msgid "New Tag"
 msgstr "Nouvelle étiquette"
+
+# Fork: new strings
+msgid "Completed Tasks"
+msgstr "Tâches terminées"
+
+msgid "Cancelled Tasks"
+msgstr "Tâches annulées"
+
+msgid "Show"
+msgstr "Afficher"
+
+msgid "Hide All"
+msgstr "Tout masquer"
+
+msgid "Hide Main Tasks Only"
+msgstr "Masquer seulement les tâches principales"
+
+msgid "Expand All Tasks"
+msgstr "Tout déplier"
+
+msgid "Collapse All Tasks"
+msgstr "Tout replier"
+
+msgid "Active Task"
+msgstr "Tâche active"
+
+msgid "Active Tasks"
+msgstr "Tâches actives"
+
+msgid "Show Active Tasks Only"
+msgstr "Afficher seulement les tâches actives"

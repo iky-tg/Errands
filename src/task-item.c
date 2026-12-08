@@ -39,6 +39,7 @@ struct _ErrandsTaskItem {
   gchar *notes;
   gboolean completed;
   gboolean cancelled;
+  gboolean active; // Fork: task marked as "in progress" by the user
   guint priority;
   gfloat percent_complete;
   icaltimetype dtstart;
@@ -70,6 +71,8 @@ enum {
   PROP_NOTES,
   PROP_COMPLETED,
   PROP_CANCELLED,
+  PROP_ACTIVE,      // Fork
+  PROP_ACTIVATABLE, // Fork: not completed and not cancelled
   PROP_PRIORITY,
   PROP_PERCENT_COMPLETE,
   PROP_DTSTART,
@@ -97,6 +100,8 @@ static void get_property(GObject *object, guint prop_id, GValue *value, GParamSp
   case PROP_TITLE: g_value_set_string(value, self->title); break;
   case PROP_COMPLETED: g_value_set_boolean(value, self->completed); break;
   case PROP_CANCELLED: g_value_set_boolean(value, self->cancelled); break;
+  case PROP_ACTIVE: g_value_set_boolean(value, self->active); break;
+  case PROP_ACTIVATABLE: g_value_set_boolean(value, !self->completed && !self->cancelled); break;
   case PROP_COLOR: g_value_set_string(value, self->color); break;
   case PROP_PRIORITY: g_value_set_uint(value, self->priority); break;
   case PROP_PERCENT_COMPLETE: g_value_set_float(value, self->percent_complete); break;
@@ -133,6 +138,12 @@ static void set_property(GObject *object, guint prop_id, const GValue *value, GP
     gboolean new_completed = g_value_get_boolean(value);
     if (self->completed == new_completed) break;
     self->completed = new_completed;
+    // Fork: a completed task is no longer active
+    if (self->completed && self->active) {
+      self->active = FALSE;
+      g_object_notify_by_pspec(object, obj_properties[PROP_ACTIVE]);
+    }
+    g_object_notify_by_pspec(object, obj_properties[PROP_ACTIVATABLE]);
     update_task_list_count++;
     errands_data_set_completed(self->ical, self->completed ? icaltime_now() : icaltime_null_time());
     schedule_rrule_check(self);
@@ -167,6 +178,12 @@ static void set_property(GObject *object, guint prop_id, const GValue *value, GP
     gboolean new_cancelled = g_value_get_boolean(value);
     if (self->cancelled == new_cancelled) break;
     self->cancelled = new_cancelled;
+    // Fork: a cancelled task is no longer active
+    if (self->cancelled && self->active) {
+      self->active = FALSE;
+      g_object_notify_by_pspec(object, obj_properties[PROP_ACTIVE]);
+    }
+    g_object_notify_by_pspec(object, obj_properties[PROP_ACTIVATABLE]);
     update_task_list_count++;
     errands_data_set_cancelled(self->ical, self->cancelled);
     if (self->cancelled) {
@@ -190,6 +207,21 @@ static void set_property(GObject *object, guint prop_id, const GValue *value, GP
     errands_sidebar_task_list_update_counter(self->list->uid);
     if (state.main_window) errands_task_list_sort(state.main_window->task_list, GTK_SORTER_CHANGE_MORE_STRICT);
     if (state.main_window) errands_task_list_filter(state.main_window->task_list, GTK_FILTER_CHANGE_MORE_STRICT);
+  } break;
+
+  // Fork: "active" flag, stored in the task as STATUS:IN-PROCESS.
+  // Completed or cancelled tasks can't be active. Re-sorts and re-filters the list when changed.
+  case PROP_ACTIVE: {
+    gboolean new_active = g_value_get_boolean(value);
+    if (new_active && (self->completed || self->cancelled)) new_active = FALSE;
+    if (self->active == new_active) break;
+    self->active = new_active;
+    if (errands_data_get_active(self->ical) != new_active) errands_data_set_active(self->ical, new_active);
+    save_and_push(self);
+    if (!self->lock && state.main_window && state.main_window->task_list) {
+      errands_task_list_sort(state.main_window->task_list, GTK_SORTER_CHANGE_DIFFERENT);
+      errands_task_list_filter(state.main_window->task_list, GTK_FILTER_CHANGE_DIFFERENT);
+    }
   } break;
 
   case PROP_COLOR: {
@@ -326,6 +358,7 @@ static void set_property(GObject *object, guint prop_id, const GValue *value, GP
     errands_task_item_set_notes(self, errands_data_get_notes(self->ical));
     errands_task_item_set_completed(self, errands_data_is_completed(self->ical));
     errands_task_item_set_cancelled(self, errands_data_get_cancelled(self->ical));
+    errands_task_item_set_active(self, errands_data_get_active(self->ical)); // Fork
     errands_task_item_set_priority(self, errands_data_get_priority(self->ical));
     icaltimetype dtstart = errands_data_get_start(self->ical);
     icaltimetype dtend = errands_data_get_due(self->ical);
@@ -380,6 +413,10 @@ static void errands_task_item_class_init(ErrandsTaskItemClass *klass) {
       g_param_spec_boolean("completed", "Completed", "Whether the task is completed", FALSE, G_PARAM_READWRITE);
   obj_properties[PROP_CANCELLED] =
       g_param_spec_boolean("cancelled", "Cancelled", "Whether the task is cancelled", FALSE, G_PARAM_READWRITE);
+  obj_properties[PROP_ACTIVE] =
+      g_param_spec_boolean("active", "Active", "Whether the task is marked as in progress", FALSE, G_PARAM_READWRITE);
+  obj_properties[PROP_ACTIVATABLE] =
+      g_param_spec_boolean("activatable", "Activatable", "Whether the task can be marked active", TRUE, G_PARAM_READABLE);
   obj_properties[PROP_COLOR] = g_param_spec_string("color", "Task Color", "Color of the task", NULL, G_PARAM_READWRITE);
   obj_properties[PROP_PRIORITY] = g_param_spec_uint("priority", "Priority", "Priority of the task", 0, 10, 0, G_PARAM_READWRITE);
   obj_properties[PROP_PERCENT_COMPLETE] = g_param_spec_float("percent-complete", "Percent Complete",
@@ -915,6 +952,7 @@ icalcomponent *errands_task_item_get_ical(ErrandsTaskItem *self) { return self->
 guint errands_task_item_get_priority(ErrandsTaskItem *self) { return self->priority; }
 gboolean errands_task_item_get_completed(ErrandsTaskItem *self) { return self->completed; }
 gboolean errands_task_item_get_cancelled(ErrandsTaskItem *self) { return self->cancelled; }
+gboolean errands_task_item_get_active(ErrandsTaskItem *self) { return self->active; }
 const char *errands_task_item_get_notes(ErrandsTaskItem *self) { return self->notes; }
 const char *errands_task_item_get_search_blob(ErrandsTaskItem *self) { return self->search_blob; }
 icaltimetype errands_task_item_get_dtstart(ErrandsTaskItem *self) { return self->dtstart; }
@@ -1005,6 +1043,7 @@ void errands_task_item_set_completed(ErrandsTaskItem *self, gboolean completed) 
 void errands_task_item_set_cancelled(ErrandsTaskItem *self, gboolean cancelled) {
   g_object_set(self, "cancelled", cancelled, NULL);
 }
+void errands_task_item_set_active(ErrandsTaskItem *self, gboolean active) { g_object_set(self, "active", active, NULL); }
 void errands_task_item_set_search_matched(ErrandsTaskItem *self, gboolean matched) {
   g_object_set(self, "search-matched", matched, NULL);
 }

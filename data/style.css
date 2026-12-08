@@ -124,3 +124,19 @@ expander:checked {
 splitbutton > menubutton > button > arrow {
     -gtk-icon-source: -gtk-icontheme("errands-down-symbolic");
 }
+
+/* Fork: active tasks */
+
+.card.task-active {
+    outline: 2px solid var(--accent-bg-color);
+    outline-offset: -2px;
+}
+
+.task-active-btn:checked {
+    color: var(--accent-color);
+    background-color: alpha(var(--accent-bg-color), 0.15);
+}
+
+.task-active-btn:not(:checked) {
+    opacity: 0.5;
+}

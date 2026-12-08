@@ -14,6 +14,7 @@
 #include "task-parser.h"
 #include "task-properties.h"
 #include "task.h"
+#include "ui-state.h"
 #include "utils.h"
 #include "window.h"
 
@@ -43,14 +44,34 @@ static void on_action_rename_cb(GSimpleAction *action, GVariant *param, ErrandsT
 static void on_action_delete_completed_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
 static void on_action_delete_cancelled_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
 static void on_action_delete_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
-static void on_action_show_completed_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
-static void on_action_show_cancelled_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
+static void on_action_completed_filter_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
+static void on_action_cancelled_filter_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
+static void on_action_toggle_expand_all_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
+static void on_action_active_only_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
+static void on_tree_model_items_changed_cb(GListModel *model, guint position, guint removed, guint added,
+                                           ErrandsTaskList *self);
+static void restore_expanded_rows(ErrandsTaskList *self);
 static void on_action_sort_order_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
 static void on_action_sort_by_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
 
 static gboolean today_filter_func(ErrandsTaskItem *item, ErrandsTaskList *self);
 static gboolean tree_filter_func(GtkTreeListRow *row, ErrandsTaskList *self);
 static int sort_func(ErrandsTaskItem *a, ErrandsTaskItem *b, ErrandsTaskList *self);
+
+// Fork: convert status filters to / from the menu action targets
+static const char *status_filter_to_string(int filter) {
+  switch (filter) {
+  case ERRANDS_STATUS_FILTER_HIDE_ALL: return "hide-all";
+  case ERRANDS_STATUS_FILTER_HIDE_MAIN: return "hide-main";
+  default: return "show";
+  }
+}
+
+static ErrandsStatusFilter status_filter_from_string(const char *str) {
+  if (g_str_equal(str, "hide-all")) return ERRANDS_STATUS_FILTER_HIDE_ALL;
+  if (g_str_equal(str, "hide-main")) return ERRANDS_STATUS_FILTER_HIDE_MAIN;
+  return ERRANDS_STATUS_FILTER_SHOW;
+}
 
 // ---------- WIDGET TEMPLATE ---------- //
 
@@ -70,6 +91,8 @@ G_DEFINE_TYPE(ErrandsTaskList, errands_task_list, ADW_TYPE_BREAKPOINT_BIN)
 static void finalize(GObject *gobject) {
   ErrandsTaskList *self = ERRANDS_TASK_LIST(gobject);
   g_clear_handle_id(&self->today_refilter_id, g_source_remove);
+  g_clear_handle_id(&self->expand_restore_id, g_source_remove);
+  g_clear_handle_id(&self->expand_btn_update_id, g_source_remove);
   g_clear_object(&self->today_filter);
   gtk_widget_dispose_template(GTK_WIDGET(gobject), ERRANDS_TYPE_TASK_LIST);
   G_OBJECT_CLASS(errands_task_list_parent_class)->finalize(gobject);
@@ -95,6 +118,7 @@ static void errands_task_list_class_init(ErrandsTaskListClass *klass) {
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, scrl);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, list_view);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, sidebar_btn);
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, expand_all_btn);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, overlay_split_view);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, properties);
   gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_task_list_search_cb);
@@ -123,12 +147,23 @@ static void errands_task_list_init(ErrandsTaskList *self) {
   errands_add_action(ag, "delete-completed", on_action_delete_completed_cb, self, NULL);
   errands_add_action(ag, "delete-cancelled", on_action_delete_cancelled_cb, self, NULL);
   errands_add_action(ag, "delete", on_action_delete_cb, self, NULL);
-  errands_add_stateful_action(ag, "show-completed", NULL,
-                              g_variant_new_boolean(errands_settings_get_show_completed(state.settings)),
-                              on_action_show_completed_cb, self);
-  errands_add_stateful_action(ag, "show-cancelled", NULL,
-                              g_variant_new_boolean(errands_settings_get_show_cancelled(state.settings)),
-                              on_action_show_cancelled_cb, self);
+  // Fork: 3-state filters for completed / cancelled tasks.
+  // The first time, start from the original "show completed / cancelled" settings.
+  self->completed_filter = errands_ui_state_get_completed_filter(
+      errands_settings_get_show_completed(state.settings) ? ERRANDS_STATUS_FILTER_SHOW : ERRANDS_STATUS_FILTER_HIDE_ALL);
+  self->cancelled_filter = errands_ui_state_get_cancelled_filter(
+      errands_settings_get_show_cancelled(state.settings) ? ERRANDS_STATUS_FILTER_SHOW : ERRANDS_STATUS_FILTER_HIDE_ALL);
+  errands_add_stateful_action(ag, "completed-filter", G_VARIANT_TYPE_STRING,
+                              g_variant_new_string(status_filter_to_string(self->completed_filter)),
+                              on_action_completed_filter_cb, self);
+  errands_add_stateful_action(ag, "cancelled-filter", G_VARIANT_TYPE_STRING,
+                              g_variant_new_string(status_filter_to_string(self->cancelled_filter)),
+                              on_action_cancelled_filter_cb, self);
+  errands_add_action(ag, "toggle-expand-all", on_action_toggle_expand_all_cb, self, NULL);
+  // Fork: "Show Active Tasks Only" filter
+  self->active_only = errands_ui_state_get_active_only();
+  errands_add_stateful_action(ag, "active-only", NULL, g_variant_new_boolean(self->active_only), on_action_active_only_cb,
+                              self);
   errands_add_stateful_action(ag, "sort-order", G_VARIANT_TYPE_STRING,
                               g_variant_new_string(errands_settings_get_sort_order(state.settings) == 0 ? "desc" : "asc"),
                               on_action_sort_order_cb, self);
@@ -152,7 +187,9 @@ static void errands_task_list_init(ErrandsTaskList *self) {
   self->today_filter = GTK_FILTER(gtk_custom_filter_new((GtkCustomFilterFunc)today_filter_func, self, NULL));
   self->today_model = gtk_filter_list_model_new(G_LIST_MODEL(self->all_tasks_model), g_object_ref(self->today_filter));
   self->current_model = gtk_filter_list_model_new(NULL, NULL);
-  self->tree_model = gtk_tree_list_model_new(G_LIST_MODEL(self->current_model), false, true, task_children_func, NULL, NULL);
+  // Fork: no auto-expand. Rows are expanded by restore_expanded_rows(), unless the user collapsed them.
+  self->tree_model = gtk_tree_list_model_new(G_LIST_MODEL(self->current_model), false, false, task_children_func, NULL, NULL);
+  g_signal_connect_object(self->tree_model, "items-changed", G_CALLBACK(on_tree_model_items_changed_cb), self, 0);
   self->tree_sorter = gtk_tree_list_row_sorter_new(GTK_SORTER(gtk_custom_sorter_new((GCompareDataFunc)sort_func, self, NULL)));
   GtkSortListModel *sort_model = gtk_sort_list_model_new(G_LIST_MODEL(self->tree_model), GTK_SORTER(self->tree_sorter));
   self->tree_filter = GTK_FILTER(gtk_custom_filter_new((GtkCustomFilterFunc)tree_filter_func, self, NULL));
@@ -207,10 +244,48 @@ static gboolean today_filter_func(ErrandsTaskItem *item, ErrandsTaskList *self) 
   return false;
 }
 
+// Fork: should this task be hidden because of its status (completed or cancelled)?
+// - HIDE_ALL: hidden if the task or one of its parents has the status
+// - HIDE_MAIN: hidden only if its main (top-level) task has the status
+static gboolean hidden_by_status(ErrandsTaskItem *item, int filter, gboolean (*has_status)(ErrandsTaskItem *)) {
+  switch (filter) {
+  case ERRANDS_STATUS_FILTER_HIDE_ALL:
+    for (ErrandsTaskItem *t = item; t; t = errands_task_item_get_parent(t))
+      if (has_status(t)) return true;
+    return false;
+  case ERRANDS_STATUS_FILTER_HIDE_MAIN: {
+    ErrandsTaskItem *root = item;
+    while (errands_task_item_get_parent(root)) root = errands_task_item_get_parent(root);
+    return has_status(root);
+  }
+  default: return false;
+  }
+}
+
+// Fork: is this task, one of its parents or one of its sub-tasks active?
+// Fork: does one of the sub-tasks (at any depth) have the "active" flag?
+static gboolean has_active_descendant(ErrandsTaskItem *item) {
+  GListModel *children = errands_task_item_get_children_model(item);
+  for (guint i = 0; i < g_list_model_get_n_items(children); i++) {
+    g_autoptr(ErrandsTaskItem) child = g_list_model_get_item(children, i);
+    if (errands_task_item_get_active(child) || has_active_descendant(child)) return true;
+  }
+  return false;
+}
+
+// Fork: with "Show Active Tasks Only", a task stays visible if it is active,
+// if one of its parents is active (to see what's inside), or if one of its sub-tasks is active (to keep the context)
+static gboolean related_to_active(ErrandsTaskItem *item) {
+  for (ErrandsTaskItem *t = item; t; t = errands_task_item_get_parent(t))
+    if (errands_task_item_get_active(t)) return true;
+  return has_active_descendant(item);
+}
+
 static gboolean tree_filter_func(GtkTreeListRow *row, ErrandsTaskList *self) {
   g_autoptr(ErrandsTaskItem) item = gtk_tree_list_row_get_item(row);
-  if (!errands_settings_get_show_completed(state.settings) && errands_task_item_get_completed(item)) return false;
-  if (!errands_settings_get_show_cancelled(state.settings) && errands_task_item_get_cancelled(item)) return false;
+  if (hidden_by_status(item, self->completed_filter, errands_task_item_get_completed)) return false;
+  if (hidden_by_status(item, self->cancelled_filter, errands_task_item_get_cancelled)) return false;
+  if (self->active_only && !related_to_active(item)) return false; // Fork
   if (self->search_query && !errands_task_item_get_search_matched(item)) return false;
   return true;
 }
@@ -225,6 +300,11 @@ static int sort_func(ErrandsTaskItem *a, ErrandsTaskItem *b, ErrandsTaskList *se
   gboolean completed_a = errands_task_item_get_completed(a);
   gboolean completed_b = errands_task_item_get_completed(b);
   if (completed_a != completed_b) return completed_a - completed_b;
+
+  // Fork: active tasks first
+  gboolean active_a = errands_task_item_get_active(a);
+  gboolean active_b = errands_task_item_get_active(b);
+  if (active_a != active_b) return active_b - active_a;
 
   bool asc_order = errands_settings_get_sort_order(state.settings) == SORT_ORDER_ASC;
   switch (errands_settings_get_sort_by(state.settings)) {
@@ -390,20 +470,180 @@ static void on_action_delete_cb(GSimpleAction *action, GVariant *param, ErrandsT
   errands_delete_list_dialog_show(errands_sidebar_find_list(self->item->uid));
 }
 
-static void on_action_show_completed_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self) {
-  gboolean value = g_variant_get_boolean(param);
+// Fork: "Completed Tasks" menu section (show / hide all / hide main tasks only)
+static void on_action_completed_filter_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self) {
   g_simple_action_set_state(action, param);
-  errands_settings_set_show_completed(state.settings, value);
+  ErrandsStatusFilter value = status_filter_from_string(g_variant_get_string(param, NULL));
+  self->completed_filter = value;
+  errands_ui_state_set_completed_filter(value);
+  // Keep the original boolean setting in sync (shown = "show", anything else = hidden)
+  errands_settings_set_show_completed(state.settings, value == ERRANDS_STATUS_FILTER_SHOW);
   gtk_filter_changed(self->tree_filter, GTK_FILTER_CHANGE_DIFFERENT);
   errands_task_list_update(self);
 }
 
-static void on_action_show_cancelled_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self) {
-  gboolean value = g_variant_get_boolean(param);
+// Fork: "Cancelled Tasks" menu section (show / hide all / hide main tasks only)
+static void on_action_cancelled_filter_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self) {
   g_simple_action_set_state(action, param);
-  errands_settings_set_show_cancelled(state.settings, value);
-  gtk_filter_changed(self->tree_filter, value ? GTK_FILTER_CHANGE_LESS_STRICT : GTK_FILTER_CHANGE_MORE_STRICT);
+  ErrandsStatusFilter value = status_filter_from_string(g_variant_get_string(param, NULL));
+  self->cancelled_filter = value;
+  errands_ui_state_set_cancelled_filter(value);
+  errands_settings_set_show_cancelled(state.settings, value == ERRANDS_STATUS_FILTER_SHOW);
+  gtk_filter_changed(self->tree_filter, GTK_FILTER_CHANGE_DIFFERENT);
   errands_task_list_update(self);
+}
+
+// Fork: "Show Active Tasks Only" menu item
+static void on_action_active_only_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self) {
+  g_simple_action_set_state(action, param);
+  self->active_only = g_variant_get_boolean(param);
+  errands_ui_state_set_active_only(self->active_only);
+  gtk_filter_changed(self->tree_filter, GTK_FILTER_CHANGE_DIFFERENT);
+  errands_task_list_update(self);
+}
+
+// ---------- FORK: EXPANDED / COLLAPSED STATE ---------- //
+
+// Does this task have at least one sub-task?
+static inline gboolean item_has_children(ErrandsTaskItem *item) {
+  return g_list_model_get_n_items(errands_task_item_get_children_model(item)) > 0;
+}
+
+// Is at least one task with sub-tasks currently collapsed?
+static gboolean any_row_collapsed(ErrandsTaskList *self, gboolean *has_parent_rows) {
+  GListModel *model = G_LIST_MODEL(self->tree_model);
+  if (has_parent_rows) *has_parent_rows = false;
+  for (guint i = 0; i < g_list_model_get_n_items(model); i++) {
+    g_autoptr(GtkTreeListRow) row = g_list_model_get_item(model, i);
+    g_autoptr(ErrandsTaskItem) item = gtk_tree_list_row_get_item(row);
+    if (!item_has_children(item)) continue;
+    if (has_parent_rows) *has_parent_rows = true;
+    if (!gtk_tree_list_row_get_expanded(row)) return true;
+  }
+  return false;
+}
+
+// Update the "expand / collapse all" button: arrow icon and tooltip show what a click will do.
+// The button is disabled when no task in the list has sub-tasks.
+static void update_expand_all_btn(ErrandsTaskList *self) {
+  gboolean has_parent_rows = false;
+  gboolean collapsed = any_row_collapsed(self, &has_parent_rows);
+  gtk_widget_set_sensitive(self->expand_all_btn, has_parent_rows);
+  gtk_button_set_icon_name(GTK_BUTTON(self->expand_all_btn),
+                           collapsed ? "errands-down-symbolic" : "errands-up-symbolic");
+  gtk_widget_set_tooltip_text(self->expand_all_btn, collapsed ? _("Expand All Tasks") : _("Collapse All Tasks"));
+}
+
+static gboolean update_expand_all_btn_idle_cb(ErrandsTaskList *self) {
+  self->expand_btn_update_id = 0;
+  update_expand_all_btn(self);
+  return G_SOURCE_REMOVE;
+}
+
+// Update the button once, at the next idle time (many rows can change at once)
+static void schedule_update_expand_all_btn(ErrandsTaskList *self) {
+  if (self->expand_btn_update_id) return;
+  self->expand_btn_update_id = g_idle_add((GSourceFunc)update_expand_all_btn_idle_cb, self);
+}
+
+// The user expanded or collapsed a task: remember it
+static void on_row_expanded_cb(GtkTreeListRow *row, GParamSpec *pspec, ErrandsTaskList *self) {
+  // Don't remember automatic expansions (restoring, search results, "Today" page)
+  if (!self->restoring_expand && !self->search_query && self->page != ERRANDS_TASK_LIST_PAGE_TODAY) {
+    g_autoptr(ErrandsTaskItem) item = gtk_tree_list_row_get_item(row);
+    errands_ui_state_set_collapsed(errands_task_item_get_uid(item), !gtk_tree_list_row_get_expanded(row));
+  }
+  schedule_update_expand_all_btn(self);
+}
+
+// Listen to expand / collapse changes of a row (only once per row)
+static void track_row(ErrandsTaskList *self, GtkTreeListRow *row) {
+  if (g_object_get_data(G_OBJECT(row), "errands-tracked")) return;
+  g_object_set_data(G_OBJECT(row), "errands-tracked", GINT_TO_POINTER(1));
+  g_signal_connect_object(row, "notify::expanded", G_CALLBACK(on_row_expanded_cb), self, 0);
+}
+
+// Expand every task that the user did not collapse
+static void restore_expanded_rows(ErrandsTaskList *self) {
+  g_clear_handle_id(&self->expand_restore_id, g_source_remove);
+  self->restoring_expand = true;
+  GListModel *model = G_LIST_MODEL(self->tree_model);
+  // The list grows while rows are expanded, so the new sub-task rows are visited too
+  for (guint i = 0; i < g_list_model_get_n_items(model); i++) {
+    g_autoptr(GtkTreeListRow) row = g_list_model_get_item(model, i);
+    track_row(self, row);
+    if (gtk_tree_list_row_get_expanded(row) || !gtk_tree_list_row_is_expandable(row)) continue;
+    g_autoptr(ErrandsTaskItem) item = gtk_tree_list_row_get_item(row);
+    // The "Today" page always shows everything
+    if (self->page == ERRANDS_TASK_LIST_PAGE_TODAY || !errands_ui_state_is_collapsed(errands_task_item_get_uid(item)))
+      gtk_tree_list_row_set_expanded(row, true);
+  }
+  self->restoring_expand = false;
+  update_expand_all_btn(self);
+}
+
+// Collapse again the tasks that the user collapsed (e.g. after a search expanded everything)
+static void reapply_collapsed_rows(ErrandsTaskList *self) {
+  self->restoring_expand = true;
+  GListModel *model = G_LIST_MODEL(self->tree_model);
+  // Backwards, so collapsing a task doesn't shift the rows still to visit
+  for (guint i = g_list_model_get_n_items(model); i > 0; i--) {
+    g_autoptr(GtkTreeListRow) row = g_list_model_get_item(model, i - 1);
+    if (!gtk_tree_list_row_get_expanded(row)) continue;
+    g_autoptr(ErrandsTaskItem) item = gtk_tree_list_row_get_item(row);
+    if (errands_ui_state_is_collapsed(errands_task_item_get_uid(item))) gtk_tree_list_row_set_expanded(row, false);
+  }
+  self->restoring_expand = false;
+  restore_expanded_rows(self);
+}
+
+static gboolean restore_expanded_rows_idle_cb(ErrandsTaskList *self) {
+  self->expand_restore_id = 0;
+  restore_expanded_rows(self);
+  return G_SOURCE_REMOVE;
+}
+
+// Rows were added or removed (list switched, task added, sync...):
+// restore the remembered expanded state of the new rows at the next idle time
+static void on_tree_model_items_changed_cb(GListModel *model, guint position, guint removed, guint added,
+                                           ErrandsTaskList *self) {
+  if (self->restoring_expand) return;
+  if (added == 0) {
+    schedule_update_expand_all_btn(self);
+    return;
+  }
+  if (self->expand_restore_id) return;
+  self->expand_restore_id = g_idle_add((GSourceFunc)restore_expanded_rows_idle_cb, self);
+}
+
+// Fork: "expand / collapse all" button.
+// Expands everything if at least one task is collapsed, otherwise collapses everything.
+// The new state of every task is remembered.
+static void on_action_toggle_expand_all_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self) {
+  GListModel *model = G_LIST_MODEL(self->tree_model);
+  gboolean expand = any_row_collapsed(self, NULL);
+  self->restoring_expand = true;
+  if (expand) {
+    // Forwards: expanding a task adds its sub-tasks right after it, they get visited next
+    for (guint i = 0; i < g_list_model_get_n_items(model); i++) {
+      g_autoptr(GtkTreeListRow) row = g_list_model_get_item(model, i);
+      track_row(self, row);
+      g_autoptr(ErrandsTaskItem) item = gtk_tree_list_row_get_item(row);
+      errands_ui_state_set_collapsed(errands_task_item_get_uid(item), false);
+      if (gtk_tree_list_row_is_expandable(row)) gtk_tree_list_row_set_expanded(row, true);
+    }
+  } else {
+    // Backwards: deepest tasks first, so every level is remembered as collapsed
+    for (guint i = g_list_model_get_n_items(model); i > 0; i--) {
+      g_autoptr(GtkTreeListRow) row = g_list_model_get_item(model, i - 1);
+      g_autoptr(ErrandsTaskItem) item = gtk_tree_list_row_get_item(row);
+      if (!item_has_children(item)) continue;
+      errands_ui_state_set_collapsed(errands_task_item_get_uid(item), true);
+      gtk_tree_list_row_set_expanded(row, false);
+    }
+  }
+  self->restoring_expand = false;
+  update_expand_all_btn(self);
 }
 
 static void on_action_sort_order_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self) {
@@ -588,6 +828,7 @@ static inline _ModelSwitchData *model_switch_data_new(ErrandsTaskList *self, GLi
 
 static void switch_model_idle_cb(_ModelSwitchData *data) {
   gtk_filter_list_model_set_model(data->self->current_model, data->new_source_model);
+  restore_expanded_rows(data->self); // Fork
   gtk_widget_set_visible(data->self->loading_page, false);
   errands_task_list_update(data->self);
   g_free(data);
@@ -636,6 +877,8 @@ void errands_task_list_sort(ErrandsTaskList *self, GtkSorterChange change) {
 }
 
 void errands_task_list_filter(ErrandsTaskList *self, GtkFilterChange change) {
+  // Fork: a task's visibility now also depends on its parents, so always re-check everything
+  change = GTK_FILTER_CHANGE_DIFFERENT;
   g_idle_add_once((GSourceOnceFunc)__filter_cb, __filter_cb_data_new(self->tree_filter, change));
 }
 
@@ -650,6 +893,7 @@ static void on_buffer_changed_cb(ErrandsTaskList *self, GtkTextBuffer *buffer) {
 static void on_task_list_search_cb(ErrandsTaskList *self, GtkSearchEntry *entry) {
   const char *text = gtk_editable_get_text(GTK_EDITABLE(entry));
   // Clear previous query
+  gboolean was_searching = self->search_query != NULL;
   g_clear_pointer(&self->search_query, g_free);
   // Only search when the query is at least 2 chars
   if (text && *text && strlen(text) >= 2) self->search_query = g_utf8_casefold(text, -1);
@@ -663,6 +907,8 @@ static void on_task_list_search_cb(ErrandsTaskList *self, GtkSearchEntry *entry)
   }
   gtk_filter_changed(self->tree_filter, GTK_FILTER_CHANGE_DIFFERENT);
   if (self->search_query) g_idle_add_once((GSourceOnceFunc)__expand_all_visible_rows, self);
+  // Fork: search finished, collapse again the tasks the user had collapsed
+  else if (was_searching) reapply_collapsed_rows(self);
 }
 
 static void on_listview_activate_cb(GtkListView *list_view, guint position) {

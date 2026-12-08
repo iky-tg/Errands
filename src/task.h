@@ -24,6 +24,7 @@ struct _ErrandsTask {
   GtkWidget *title;
   GtkWidget *edit_title;
   GtkWidget *sub_toggle_btn;
+  GtkWidget *active_btn; // Fork
   GtkWidget *menu_btn;
   GtkWidget *popover_menu;
   GtkWidget *toolbar;

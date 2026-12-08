@@ -118,6 +118,20 @@ template $ErrandsTask: Box {
       }
 
       Box {
+        // Fork: mark the task as active (in progress)
+        ToggleButton active_btn {
+          icon-name: "errands-active-symbolic";
+          tooltip-text: _("Active Task");
+          valign: center;
+          margin-end: 6;
+
+          styles [
+            "flat",
+            "circular",
+            "task-active-btn",
+          ]
+        }
+
         Label counter {
           valign: center;
           margin-end: 12;

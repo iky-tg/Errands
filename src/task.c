@@ -242,6 +242,7 @@ static void errands_task_class_init(ErrandsTaskClass *klass) {
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, counter);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, cancel_btn);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, sub_toggle_btn);
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, active_btn);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, menu_btn);
 
   gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_buffer_changed_cb);
@@ -255,8 +256,16 @@ static void errands_task_class_init(ErrandsTaskClass *klass) {
   gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_drop_cb);
 }
 
+// Fork: highlight the card of active tasks
+static void on_active_btn_toggled_cb(ErrandsTask *self) {
+  if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(self->active_btn))) gtk_widget_add_css_class(self->card, "task-active");
+  else gtk_widget_remove_css_class(self->card, "task-active");
+}
+
 static void errands_task_init(ErrandsTask *self) {
   gtk_widget_init_template(GTK_WIDGET(self));
+  // Fork: update the card highlight when the "active" button changes
+  g_signal_connect_swapped(self->active_btn, "notify::active", G_CALLBACK(on_active_btn_toggled_cb), self);
 
   self->ag = errands_add_action_group(self, "task");
   errands_add_action(self->ag, "edit", on_edit_action_cb, self, NULL);
@@ -352,6 +361,11 @@ void errands_task_set_item(ErrandsTask *self, ErrandsTaskItem *item) {
                                                         G_BINDING_SYNC_CREATE | G_BINDING_BIDIRECTIONAL));
   errands_task_add_binding(
       self, g_object_bind_property(item, "percent-complete", self->progress_bar, "fraction", G_BINDING_SYNC_CREATE));
+  // Fork: "active" button follows the task's "active" flag (both ways),
+  // and is hidden for completed or cancelled tasks
+  errands_task_add_binding(self, g_object_bind_property(item, "active", self->active_btn, "active",
+                                                        G_BINDING_SYNC_CREATE | G_BINDING_BIDIRECTIONAL));
+  errands_task_add_binding(self, g_object_bind_property(item, "activatable", self->active_btn, "visible", G_BINDING_SYNC_CREATE));
   errands_task_item_update(item);
 }
 

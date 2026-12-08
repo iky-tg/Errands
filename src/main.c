@@ -14,6 +14,7 @@
 #include "sidebar.h"
 #include "state.h"
 #include "sync.h"
+#include "ui-state.h"
 #include "utils.h"
 #include "window.h"
 
@@ -90,6 +91,7 @@ int main(int argc, char **argv) {
   const int status = g_application_run(G_APPLICATION(state.app), argc, argv);
 
   // Cleanup
+  errands_ui_state_flush(); // Fork: save expanded state and filters
   errands_sync_cleanup();
   errands_data_cleanup();
   errands_state_cleanup();

@@ -236,6 +236,9 @@ bool errands_data_get_cancelled(icalcomponent *ical) {
   return status == ICAL_STATUS_CANCELLED;
 }
 
+// Fork: a task is "active" when its status is IN-PROCESS (standard iCalendar value)
+bool errands_data_get_active(icalcomponent *ical) { return icalcomponent_get_status(ical) == ICAL_STATUS_INPROCESS; }
+
 bool errands_data_get_deleted(icalcomponent *ical) {
   const char *val = get_x_prop_value(ical, "X-ERRANDS-DELETED", "0");
   return STR_TO_BOOL(val);
@@ -272,6 +275,16 @@ bool errands_data_is_due(icalcomponent *ical) {
 
 void errands_data_set_cancelled(icalcomponent *ical, bool value) {
   icalcomponent_set_status(ical, value ? ICAL_STATUS_CANCELLED : ICAL_STATUS_NEEDSACTION);
+  errands_data_set_synced(ical, false);
+  errands_data_set_changed(ical, icaltime_now());
+}
+
+// Fork: mark a task as active (IN-PROCESS) or not (NEEDS-ACTION)
+void errands_data_set_active(icalcomponent *ical, bool value) {
+  icalproperty_status status = icalcomponent_get_status(ical);
+  // Completed and cancelled tasks keep their status
+  if (status == ICAL_STATUS_COMPLETED || status == ICAL_STATUS_CANCELLED) return;
+  icalcomponent_set_status(ical, value ? ICAL_STATUS_INPROCESS : ICAL_STATUS_NEEDSACTION);
   errands_data_set_synced(ical, false);
   errands_data_set_changed(ical, icaltime_now());
 }

@@ -45,17 +45,58 @@ template $ErrandsTaskList: Adw.BreakpointBin {
           tooltip-text: _("Sort / Filter (Ctrl+Shift+F)");
 
           menu-model: menu {
+            // Fork: 3-state filters, replacing the original "Show Tasks" toggles
             section {
-              label: _("Show Tasks");
+              label: _("Completed Tasks");
 
               item {
-                label: _("Completed");
-                action: "task-list.show-completed";
+                label: _("Show");
+                action: "task-list.completed-filter";
+                target: "show";
               }
 
               item {
-                label: _("Cancelled");
-                action: "task-list.show-cancelled";
+                label: _("Hide All");
+                action: "task-list.completed-filter";
+                target: "hide-all";
+              }
+
+              item {
+                label: _("Hide Main Tasks Only");
+                action: "task-list.completed-filter";
+                target: "hide-main";
+              }
+            }
+
+            section {
+              label: _("Cancelled Tasks");
+
+              item {
+                label: _("Show");
+                action: "task-list.cancelled-filter";
+                target: "show";
+              }
+
+              item {
+                label: _("Hide All");
+                action: "task-list.cancelled-filter";
+                target: "hide-all";
+              }
+
+              item {
+                label: _("Hide Main Tasks Only");
+                action: "task-list.cancelled-filter";
+                target: "hide-main";
+              }
+            }
+
+            // Fork: show only active tasks
+            section {
+              label: _("Active Tasks");
+
+              item {
+                label: _("Show Active Tasks Only");
+                action: "task-list.active-only";
               }
             }
 
@@ -112,6 +153,14 @@ template $ErrandsTaskList: Adw.BreakpointBin {
               action: "activate";
             }
           }
+        }
+
+        // Fork: expand / collapse all tasks (icon and tooltip updated from task-list.c)
+        [start]
+        Button expand_all_btn {
+          icon-name: "errands-down-symbolic";
+          tooltip-text: _("Expand All Tasks");
+          action-name: "task-list.toggle-expand-all";
         }
 
         [end]

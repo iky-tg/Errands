@@ -35,7 +35,16 @@ struct _ErrandsTaskList {
   GtkWidget *scrl;
   GtkWidget *list_view;
   GtkWidget *sidebar_btn;
+  GtkWidget *expand_all_btn; // Fork: expand / collapse all tasks
   ErrandsTaskProperties *properties;
+
+  // Fork: remembered expanded state and status filters
+  guint expand_restore_id;
+  guint expand_btn_update_id;
+  gboolean restoring_expand;
+  int completed_filter; // ErrandsStatusFilter
+  int cancelled_filter; // ErrandsStatusFilter
+  gboolean active_only;
 
   gchar *search_query;
 
