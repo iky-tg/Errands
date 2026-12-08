@@ -15,6 +15,12 @@ template $ErrandsTask: Box {
     labelled-by: title;
   }
 
+  // Fork: show the extra buttons (move, edit, copy) only while the mouse is over the task
+  EventControllerMotion {
+    enter => $on_hover_enter_cb(template);
+    leave => $on_hover_leave_cb(template);
+  }
+
   DropControllerMotion drop_motion_ctrl {
     enter => $on_drop_motion_ctrl_enter_cb(template);
   }
@@ -38,10 +44,13 @@ template $ErrandsTask: Box {
       "card",
     ]
 
+    // Fork: drop on the top / bottom of a task = place before / after it, in the middle = make it a sub-task
     DropTarget {
       formats: "ErrandsTaskItem";
       actions: move;
       drop => $on_drop_cb(template) not-swapped;
+      motion => $on_drop_motion_cb(template) not-swapped;
+      leave => $on_drop_leave_cb(template) not-swapped;
     }
 
     // Title Box
@@ -118,6 +127,60 @@ template $ErrandsTask: Box {
       }
 
       Box {
+        // Fork: extra buttons, shown on hover (see on_hover_enter_cb)
+        Box hover_btns {
+          valign: center;
+          margin-end: 6;
+
+          Button {
+            icon-name: "errands-up-symbolic";
+            tooltip-text: _("Move Up");
+            action-name: "task.move-up";
+            valign: center;
+
+            styles [
+              "flat",
+              "circular",
+            ]
+          }
+
+          Button {
+            icon-name: "errands-down-symbolic";
+            tooltip-text: _("Move Down");
+            action-name: "task.move-down";
+            valign: center;
+
+            styles [
+              "flat",
+              "circular",
+            ]
+          }
+
+          Button {
+            icon-name: "errands-edit-symbolic";
+            tooltip-text: _("Edit Text");
+            action-name: "task.edit";
+            valign: center;
+
+            styles [
+              "flat",
+              "circular",
+            ]
+          }
+
+          Button {
+            icon-name: "errands-clipboard-symbolic";
+            tooltip-text: _("Copy Text");
+            action-name: "task.copy";
+            valign: center;
+
+            styles [
+              "flat",
+              "circular",
+            ]
+          }
+        }
+
         // Fork: mark the task as active (in progress)
         ToggleButton active_btn {
           icon-name: "errands-active-symbolic";

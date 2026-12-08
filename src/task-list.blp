@@ -142,6 +142,13 @@ template $ErrandsTaskList: Adw.BreakpointBin {
                 action: "task-list.sort-by";
                 target: "priority";
               }
+
+              // Fork: order chosen by hand (arrows, drag and drop)
+              item {
+                label: _("Manual");
+                action: "task-list.sort-by";
+                target: "manual";
+              }
             }
           };
 

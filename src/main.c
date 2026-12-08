@@ -30,6 +30,7 @@ State state = {0};
 
 static gint handle_local_options(GApplication *app, GVariantDict *options) {
   if (g_variant_dict_contains(options, "sync")) state.sync_and_quit = TRUE;
+  if (g_variant_dict_contains(options, "hidden")) state.start_hidden = TRUE; // Fork
   return -1;
 }
 
@@ -67,7 +68,9 @@ static void startup(GApplication *app) {
 }
 
 static void activate(GtkApplication *app) {
-  gtk_window_present(GTK_WINDOW(state.main_window));
+  // Fork: started with "--hidden" (autostart): keep the window hidden this first time, the tray icon shows it
+  if (state.start_hidden) state.start_hidden = FALSE;
+  else gtk_window_present(GTK_WINDOW(state.main_window));
   errands_sidebar_select_last_opened_page();
 }
 
@@ -85,6 +88,9 @@ int main(int argc, char **argv) {
   // Register CLI flags
   g_application_add_main_option(G_APPLICATION(state.app), "sync", 's', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
                                 "Perform sync on startup and quit", NULL);
+  // Fork: start hidden, with only the tray icon
+  g_application_add_main_option(G_APPLICATION(state.app), "hidden", 0, G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
+                                "Start hidden in the system tray", NULL);
   // g_action_map_add_action(G_ACTION_MAP(state.app), G_ACTION(g_simple_action_new("quit", NULL)));
   // Connect signals
   g_signal_connect(state.app, "startup", G_CALLBACK(startup), NULL);

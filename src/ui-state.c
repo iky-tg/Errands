@@ -9,6 +9,7 @@ static GHashTable *collapsed = NULL; // Set of collapsed task UIDs
 static int completed_filter = -1;    // -1 = not saved yet
 static int cancelled_filter = -1;
 static gboolean active_only = FALSE;
+static gboolean inherit_color = FALSE;
 static gchar *file_path = NULL;
 static guint save_id = 0;
 static gboolean dirty = FALSE;
@@ -34,6 +35,7 @@ static void ensure_loaded(void) {
   if (g_key_file_has_key(file, "filters", "cancelled", NULL))
     cancelled_filter = clamp_filter(g_key_file_get_integer(file, "filters", "cancelled", NULL));
   active_only = g_key_file_get_boolean(file, "filters", "active_only", NULL);
+  inherit_color = g_key_file_get_boolean(file, "tasks", "inherit_color", NULL);
   g_message("UI State: Loaded '%s' (%u collapsed tasks)", file_path, g_hash_table_size(collapsed));
 }
 
@@ -45,6 +47,7 @@ static void write_file(void) {
   if (completed_filter >= 0) g_key_file_set_integer(file, "filters", "completed", completed_filter);
   if (cancelled_filter >= 0) g_key_file_set_integer(file, "filters", "cancelled", cancelled_filter);
   g_key_file_set_boolean(file, "filters", "active_only", active_only);
+  g_key_file_set_boolean(file, "tasks", "inherit_color", inherit_color);
   g_autoptr(GError) error = NULL;
   if (!g_key_file_save_to_file(file, file_path, &error))
     g_warning("UI State: Failed to save '%s': %s", file_path, error->message);
@@ -97,6 +100,18 @@ void errands_ui_state_set_cancelled_filter(ErrandsStatusFilter value) {
   ensure_loaded();
   if (cancelled_filter == (int)value) return;
   cancelled_filter = value;
+  schedule_save();
+}
+
+gboolean errands_ui_state_get_inherit_color(void) {
+  ensure_loaded();
+  return inherit_color;
+}
+
+void errands_ui_state_set_inherit_color(gboolean value) {
+  ensure_loaded();
+  if (inherit_color == value) return;
+  inherit_color = value;
   schedule_save();
 }
 

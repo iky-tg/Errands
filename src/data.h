@@ -43,6 +43,10 @@ GStrv errands_data_get_tags(icalcomponent *ical);
 
 void errands_data_set_cancelled(icalcomponent *ical, bool value);
 void errands_data_set_active(icalcomponent *ical, bool value);
+// Fork: manual order of a task among its siblings (X-APPLE-SORT-ORDER, also used by Apple Reminders and Tasks.org).
+// Returns false if the task has no manual order yet.
+bool errands_data_get_sort_order(icalcomponent *ical, gint64 *value);
+void errands_data_set_sort_order(icalcomponent *ical, gint64 value);
 void errands_data_set_deleted(icalcomponent *ical, bool value);
 void errands_data_set_notified(icalcomponent *ical, bool value);
 void errands_data_set_synced(icalcomponent *ical, bool value);

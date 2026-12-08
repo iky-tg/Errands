@@ -173,9 +173,12 @@ static void errands_task_list_init(ErrandsTaskList *self) {
   case SORT_TYPE_START_DATE: sort_by_str = "start"; break;
   case SORT_TYPE_DUE_DATE: sort_by_str = "due"; break;
   case SORT_TYPE_PRIORITY: sort_by_str = "priority"; break;
+  case SORT_TYPE_MANUAL: sort_by_str = "manual"; break; // Fork
+  default: sort_by_str = "created"; break;
   }
   errands_add_stateful_action(ag, "sort-by", G_VARIANT_TYPE_STRING, g_variant_new_string(sort_by_str), on_action_sort_by_cb,
                               self);
+  self->sort_by_action = G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(ag), "sort-by")); // Fork
 
   gtk_search_bar_connect_entry(GTK_SEARCH_BAR(self->search_bar), GTK_EDITABLE(self->search_entry));
 
@@ -301,6 +304,13 @@ static int sort_func(ErrandsTaskItem *a, ErrandsTaskItem *b, ErrandsTaskList *se
   gboolean completed_b = errands_task_item_get_completed(b);
   if (completed_a != completed_b) return completed_a - completed_b;
 
+  // Fork: manual order. Active tasks are not moved first here: the user decides.
+  if (errands_settings_get_sort_by(state.settings) == SORT_TYPE_MANUAL) {
+    gint64 order_a = errands_task_item_get_manual_order(a);
+    gint64 order_b = errands_task_item_get_manual_order(b);
+    return (order_a > order_b) - (order_a < order_b);
+  }
+
   // Fork: active tasks first
   gboolean active_a = errands_task_item_get_active(a);
   gboolean active_b = errands_task_item_get_active(b);
@@ -337,7 +347,12 @@ static int sort_func(ErrandsTaskItem *a, ErrandsTaskItem *b, ErrandsTaskList *se
   }
 }
 
-static void __expand_all_visible_rows_idle_cb(GtkTreeListRow *row) { gtk_tree_list_row_set_expanded(row, true); }
+// Fork: the row is kept alive (reference) until the idle callback runs: it could be freed in between
+// (list switched, filter changed...), which crashed the app
+static void __expand_all_visible_rows_idle_cb(GtkTreeListRow *row) {
+  gtk_tree_list_row_set_expanded(row, true);
+  g_object_unref(row);
+}
 
 static void __expand_all_visible_rows(ErrandsTaskList *self) {
   GListModel *model = G_LIST_MODEL(gtk_list_view_get_model(GTK_LIST_VIEW(self->list_view)));
@@ -347,7 +362,7 @@ static void __expand_all_visible_rows(ErrandsTaskList *self) {
     if (GTK_IS_TREE_LIST_ROW(obj)) {
       GtkTreeListRow *row = GTK_TREE_LIST_ROW(obj);
       if (gtk_tree_list_row_is_expandable(row) && !gtk_tree_list_row_get_expanded(row)) {
-        g_idle_add_once((GSourceOnceFunc)__expand_all_visible_rows_idle_cb, row);
+        g_idle_add_once((GSourceOnceFunc)__expand_all_visible_rows_idle_cb, g_object_ref(row));
         expanded_any = true;
       }
     }
@@ -500,6 +515,101 @@ static void on_action_active_only_cb(GSimpleAction *action, GVariant *param, Err
   errands_ui_state_set_active_only(self->active_only);
   gtk_filter_changed(self->tree_filter, GTK_FILTER_CHANGE_DIFFERENT);
   errands_task_list_update(self);
+}
+
+// ---------- FORK: MANUAL ORDER ---------- //
+
+static int sort_func_ptr_cb(gconstpointer a, gconstpointer b, gpointer self) {
+  return sort_func(*(ErrandsTaskItem **)a, *(ErrandsTaskItem **)b, self);
+}
+
+static int manual_order_ptr_cb(gconstpointer a, gconstpointer b) {
+  gint64 order_a = errands_task_item_get_manual_order(*(ErrandsTaskItem **)a);
+  gint64 order_b = errands_task_item_get_manual_order(*(ErrandsTaskItem **)b);
+  return (order_a > order_b) - (order_a < order_b);
+}
+
+// Copy the tasks of a model into an array (with references)
+static GPtrArray *model_to_array(GListModel *model) {
+  GPtrArray *array = g_ptr_array_new_with_free_func(g_object_unref);
+  for (guint i = 0; i < g_list_model_get_n_items(model); i++) g_ptr_array_add(array, g_list_model_get_item(model, i));
+  return array;
+}
+
+// Save the order shown by the current sort (date, priority...) as the manual order, for a group of sibling
+// tasks and all their sub-tasks. So switching to the manual sort keeps the list as the user sees it.
+static void capture_current_order(ErrandsTaskList *self, GListModel *group) {
+  g_autoptr(GPtrArray) tasks = model_to_array(group);
+  g_ptr_array_sort_with_data(tasks, sort_func_ptr_cb, self);
+  for (guint i = 0; i < tasks->len; i++) {
+    ErrandsTaskItem *task = g_ptr_array_index(tasks, i);
+    errands_task_item_set_manual_order(task, i);
+    capture_current_order(self, errands_task_item_get_children_model(task));
+  }
+}
+
+// Switch to the manual sort if another sort is active, keeping the order currently shown
+static void ensure_manual_sort(ErrandsTaskList *self) {
+  if (errands_settings_get_sort_by(state.settings) == SORT_TYPE_MANUAL) return;
+  for (guint i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(task_lists_model)); i++) {
+    g_autoptr(ErrandsTaskListItem) list = g_list_model_get_item(G_LIST_MODEL(task_lists_model), i);
+    capture_current_order(self, G_LIST_MODEL(list->tasks));
+  }
+  errands_settings_set_sort_by(state.settings, SORT_TYPE_MANUAL);
+  if (self->sort_by_action) g_simple_action_set_state(self->sort_by_action, g_variant_new_string("manual"));
+  errands_window_add_toast(_("Sorted manually"), 2);
+  g_message("Task List: Switched to manual sort");
+}
+
+void errands_task_list_reorder(ErrandsTaskList *self, ErrandsTaskItem *item, ErrandsTaskItem *target, gboolean after) {
+  if (!item || !target || item == target) return;
+  GListModel *group = G_LIST_MODEL(errands_task_item_get_parent_model(target));
+  if (G_LIST_MODEL(errands_task_item_get_parent_model(item)) != group) return; // Not siblings
+  ensure_manual_sort(self);
+  // Siblings in their current manual order, without the moved task
+  g_autoptr(GPtrArray) tasks = model_to_array(group);
+  g_ptr_array_sort(tasks, manual_order_ptr_cb);
+  guint idx = 0;
+  if (g_ptr_array_find(tasks, item, &idx)) g_ptr_array_remove_index(tasks, idx);
+  // Insert it next to the target, then number everything again
+  if (!g_ptr_array_find(tasks, target, &idx)) return;
+  g_ptr_array_insert(tasks, after ? (gint)idx + 1 : (gint)idx, g_object_ref(item));
+  for (guint i = 0; i < tasks->len; i++) errands_task_item_set_manual_order(g_ptr_array_index(tasks, i), i);
+  errands_task_list_sort(self, GTK_SORTER_CHANGE_DIFFERENT);
+  g_message("Task List: Moved task '%s' %s '%s'", errands_task_item_get_uid(item), after ? "after" : "before",
+            errands_task_item_get_uid(target));
+}
+
+void errands_task_list_move_task(ErrandsTaskList *self, ErrandsTaskItem *item, int direction) {
+  // Find the task in the list as shown (sorted and filtered)
+  GListModel *model = G_LIST_MODEL(self->tree_filter_model);
+  gint n = (gint)g_list_model_get_n_items(model);
+  gint pos = -1;
+  guint depth = 0;
+  for (gint i = 0; i < n; i++) {
+    g_autoptr(GtkTreeListRow) row = g_list_model_get_item(model, i);
+    g_autoptr(ErrandsTaskItem) row_item = gtk_tree_list_row_get_item(row);
+    if (row_item != item) continue;
+    pos = i;
+    depth = gtk_tree_list_row_get_depth(row);
+    break;
+  }
+  if (pos < 0) return;
+  // Nearest visible sibling above / below. Deeper rows (sub-tasks) are skipped;
+  // a shallower row means we left the parent: no sibling in that direction.
+  ErrandsTaskItem *neighbor = NULL;
+  for (gint i = pos + (direction < 0 ? -1 : 1); i >= 0 && i < n; i += (direction < 0 ? -1 : 1)) {
+    g_autoptr(GtkTreeListRow) row = g_list_model_get_item(model, i);
+    guint row_depth = gtk_tree_list_row_get_depth(row);
+    if (row_depth < depth) break;
+    if (row_depth > depth) continue;
+    g_autoptr(ErrandsTaskItem) row_item = gtk_tree_list_row_get_item(row);
+    // On the "All" page, top-level tasks of other lists are not siblings
+    if (errands_task_item_get_parent_model(row_item) == errands_task_item_get_parent_model(item)) neighbor = row_item;
+    break;
+  }
+  if (!neighbor) return;
+  errands_task_list_reorder(self, item, neighbor, direction > 0);
 }
 
 // ---------- FORK: EXPANDED / COLLAPSED STATE ---------- //
@@ -663,6 +773,7 @@ static void on_action_sort_by_cb(GSimpleAction *action, GVariant *param, Errands
   else if (g_str_equal(new, "start")) by = SORT_TYPE_START_DATE;
   else if (g_str_equal(new, "due")) by = SORT_TYPE_DUE_DATE;
   else if (g_str_equal(new, "priority")) by = SORT_TYPE_PRIORITY;
+  else if (g_str_equal(new, "manual")) by = SORT_TYPE_MANUAL; // Fork
   errands_settings_set_sort_by(state.settings, by);
   errands_task_list_sort(state.main_window->task_list, GTK_SORTER_CHANGE_DIFFERENT);
 }

@@ -45,6 +45,7 @@ struct _ErrandsTaskList {
   int completed_filter; // ErrandsStatusFilter
   int cancelled_filter; // ErrandsStatusFilter
   gboolean active_only;
+  GSimpleAction *sort_by_action; // Fork: to switch the menu to "Manual" from code
 
   gchar *search_query;
 
@@ -73,5 +74,10 @@ void errands_task_list_show_today_tasks(ErrandsTaskList *self);
 void errands_task_list_show_task_list(ErrandsTaskList *self, ErrandsTaskListItem *item);
 void errands_task_list_sort(ErrandsTaskList *self, GtkSorterChange change);
 void errands_task_list_filter(ErrandsTaskList *self, GtkFilterChange change);
+// Fork: move a task up (direction < 0) or down (direction > 0) among its visible siblings.
+// Switches the list to the manual sort first, keeping the current order.
+void errands_task_list_move_task(ErrandsTaskList *self, ErrandsTaskItem *item, int direction);
+// Fork: put `item` just before (or after) `target`. Both must have the same parent in the same list.
+void errands_task_list_reorder(ErrandsTaskList *self, ErrandsTaskItem *item, ErrandsTaskItem *target, gboolean after);
 // Re-evaluate which tasks belong to the "Today" page, e.g. after a due date changed
 void errands_task_list_refilter_today(ErrandsTaskList *self);

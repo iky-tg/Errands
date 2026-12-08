@@ -25,6 +25,7 @@ struct _ErrandsTask {
   GtkWidget *edit_title;
   GtkWidget *sub_toggle_btn;
   GtkWidget *active_btn; // Fork
+  GtkWidget *hover_btns; // Fork: move / edit / copy buttons, visible on hover
   GtkWidget *menu_btn;
   GtkWidget *popover_menu;
   GtkWidget *toolbar;

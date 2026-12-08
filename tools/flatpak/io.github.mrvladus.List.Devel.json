@@ -16,7 +16,8 @@
     "--talk-name=org.gnome.evolution.dataserver.Sources5",
     "--talk-name=org.gnome.evolution.dataserver.Calendar8",
     "--talk-name=org.gnome.evolution.dataserver.Subprocess.Backend.*",
-    "--filesystem=home"
+    "--filesystem=home",
+    "--filesystem=xdg-config/autostart:create"
   ],
   "cleanup": [
     "/include",

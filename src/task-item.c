@@ -9,6 +9,7 @@
 #include "task-list-item.h"
 #include "task-list.h"
 #include "task.h"
+#include "ui-state.h"
 #include "utils.h"
 #include "window.h"
 
@@ -40,6 +41,8 @@ struct _ErrandsTaskItem {
   gboolean completed;
   gboolean cancelled;
   gboolean active; // Fork: task marked as "in progress" by the user
+  gboolean has_manual_order; // Fork: manual order among siblings (see errands_task_item_get_manual_order)
+  gint64 manual_order;
   guint priority;
   gfloat percent_complete;
   icaltimetype dtstart;
@@ -359,6 +362,7 @@ static void set_property(GObject *object, guint prop_id, const GValue *value, GP
     errands_task_item_set_completed(self, errands_data_is_completed(self->ical));
     errands_task_item_set_cancelled(self, errands_data_get_cancelled(self->ical));
     errands_task_item_set_active(self, errands_data_get_active(self->ical)); // Fork
+    self->has_manual_order = errands_data_get_sort_order(self->ical, &self->manual_order); // Fork
     errands_task_item_set_priority(self, errands_data_get_priority(self->ical));
     icaltimetype dtstart = errands_data_get_start(self->ical);
     icaltimetype dtend = errands_data_get_due(self->ical);
@@ -825,6 +829,8 @@ ErrandsTaskItem *errands_task_item_create_task(ErrandsTaskItem *parent, const ch
   errands_data_set_uid(ical, uid);
   errands_data_set_created(ical, icaltime_now());
   errands_data_set_parent(ical, errands_data_get_uid(parent->ical));
+  // Fork: new sub-tasks can take the color of their parent (preference "Sub-Tasks Inherit Color")
+  if (errands_ui_state_get_inherit_color() && parent->color) errands_data_set_color(ical, parent->color);
   icalcomponent_add_component(parent->list->ical, ical);
   ErrandsTaskItem *task = errands_task_item_new(ical, parent->list, parent);
   g_list_store_append(parent->children_model, task);
@@ -953,6 +959,21 @@ guint errands_task_item_get_priority(ErrandsTaskItem *self) { return self->prior
 gboolean errands_task_item_get_completed(ErrandsTaskItem *self) { return self->completed; }
 gboolean errands_task_item_get_cancelled(ErrandsTaskItem *self) { return self->cancelled; }
 gboolean errands_task_item_get_active(ErrandsTaskItem *self) { return self->active; }
+
+// Fork: manual order. Tasks never ordered by hand get minus their creation time,
+// so they come first, newest at the top (like new tasks in the default sort).
+gint64 errands_task_item_get_manual_order(ErrandsTaskItem *self) {
+  if (self->has_manual_order) return self->manual_order;
+  return -(gint64)icaltime_as_timet(errands_data_get_created(self->ical));
+}
+
+void errands_task_item_set_manual_order(ErrandsTaskItem *self, gint64 order) {
+  if (self->has_manual_order && self->manual_order == order) return;
+  self->has_manual_order = TRUE;
+  self->manual_order = order;
+  errands_data_set_sort_order(self->ical, order);
+  save_and_push(self);
+}
 const char *errands_task_item_get_notes(ErrandsTaskItem *self) { return self->notes; }
 const char *errands_task_item_get_search_blob(ErrandsTaskItem *self) { return self->search_blob; }
 icaltimetype errands_task_item_get_dtstart(ErrandsTaskItem *self) { return self->dtstart; }

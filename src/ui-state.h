@@ -1,4 +1,5 @@
-// Fork addition: local UI state (expanded / collapsed tasks, completed / cancelled filters, "active only" filter).
+// Fork addition: local UI state (expanded / collapsed tasks, completed / cancelled filters, "active only" filter,
+// sub-task color preference).
 // Stored on this computer only, in "ui-state.ini" next to the calendars. Never synced.
 // SPDX-License-Identifier: Zlib
 
@@ -21,6 +22,10 @@ ErrandsStatusFilter errands_ui_state_get_completed_filter(ErrandsStatusFilter fa
 ErrandsStatusFilter errands_ui_state_get_cancelled_filter(ErrandsStatusFilter fallback);
 void errands_ui_state_set_completed_filter(ErrandsStatusFilter value);
 void errands_ui_state_set_cancelled_filter(ErrandsStatusFilter value);
+
+// New sub-tasks get the color of their parent task
+gboolean errands_ui_state_get_inherit_color(void);
+void errands_ui_state_set_inherit_color(gboolean value);
 
 // Show only active tasks (and their parents / sub-tasks)
 gboolean errands_ui_state_get_active_only(void);

@@ -11,6 +11,8 @@
 #include "config.h"
 #include "settings-dialog.h"
 #include "state.h"
+#include "tray.h"
+#include "ui-state.h"
 
 // static void on_startup_toggled_cb(ErrandsSettingsDialog *self);
 
@@ -23,6 +25,8 @@ struct _ErrandsSettingsDialog {
   GtkWidget *dark;
   // GtkWidget *notifications;
   GtkWidget *background;
+  GtkWidget *autostart;     // Fork
+  GtkWidget *inherit_color; // Fork
   // GtkWidget *startup;
   GtkWidget *sync_enabled;
   GtkWidget *sync_interval;
@@ -46,6 +50,8 @@ static void errands_settings_dialog_class_init(ErrandsSettingsDialogClass *class
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, dark);
   // gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, notifications);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, background);
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, autostart);
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, inherit_color);
   // gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, startup);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, sync_enabled);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, sync_interval);
@@ -63,8 +69,25 @@ static gboolean theme_transform_func(GBinding *binding, const GValue *from_value
   return TRUE;
 }
 
+// Fork: "Launch at Startup" switch: creates / removes the autostart file
+static void on_autostart_toggled_cb(ErrandsSettingsDialog *self) {
+  gboolean enabled = adw_switch_row_get_active(ADW_SWITCH_ROW(self->autostart));
+  if (enabled != errands_tray_get_autostart()) errands_tray_set_autostart(enabled);
+}
+
+// Fork: "Sub-Tasks Inherit Color" switch
+static void on_inherit_color_toggled_cb(ErrandsSettingsDialog *self) {
+  errands_ui_state_set_inherit_color(adw_switch_row_get_active(ADW_SWITCH_ROW(self->inherit_color)));
+}
+
 ErrandsSettingsDialog *errands_settings_dialog_new() {
   ErrandsSettingsDialog *dialog = g_object_ref_sink(g_object_new(ERRANDS_TYPE_SETTINGS_DIALOG, NULL));
+
+  // Fork: show the current values, then follow the switches
+  adw_switch_row_set_active(ADW_SWITCH_ROW(dialog->autostart), errands_tray_get_autostart());
+  adw_switch_row_set_active(ADW_SWITCH_ROW(dialog->inherit_color), errands_ui_state_get_inherit_color());
+  g_signal_connect_swapped(dialog->autostart, "notify::active", G_CALLBACK(on_autostart_toggled_cb), dialog);
+  g_signal_connect_swapped(dialog->inherit_color, "notify::active", G_CALLBACK(on_inherit_color_toggled_cb), dialog);
 
   g_object_bind_property(state.settings, "background", dialog->background, "active",
                          G_BINDING_SYNC_CREATE | G_BINDING_BIDIRECTIONAL);

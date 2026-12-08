@@ -45,6 +45,12 @@ static void on_click_released_cb(ErrandsTask *self, gint n_press);
 static GdkContentProvider *on_drag_prepare_cb(GtkDragSource *source, double x, double y, ErrandsTask *self);
 static void on_drag_begin_cb(GtkDragSource *source, GdkDrag *drag, ErrandsTask *self);
 static gboolean on_drop_cb(GtkDropTarget *target, const GValue *value, double x, double y, ErrandsTask *self);
+static GdkDragAction on_drop_motion_cb(GtkDropTarget *target, double x, double y, ErrandsTask *self);
+static void on_drop_leave_cb(GtkDropTarget *target, ErrandsTask *self);
+static void on_hover_enter_cb(ErrandsTask *self);
+static void on_hover_leave_cb(ErrandsTask *self);
+static void on_move_up_action_cb(GSimpleAction *action, GVariant *param, ErrandsTask *self);
+static void on_move_down_action_cb(GSimpleAction *action, GVariant *param, ErrandsTask *self);
 
 // ---------- WIDGET TEMPLATE ---------- //
 
@@ -243,6 +249,7 @@ static void errands_task_class_init(ErrandsTaskClass *klass) {
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, cancel_btn);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, sub_toggle_btn);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, active_btn);
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, hover_btns);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, menu_btn);
 
   gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_buffer_changed_cb);
@@ -254,6 +261,10 @@ static void errands_task_class_init(ErrandsTaskClass *klass) {
   gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_drag_prepare_cb);
   gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_drag_begin_cb);
   gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_drop_cb);
+  gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_drop_motion_cb);
+  gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_drop_leave_cb);
+  gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_hover_enter_cb);
+  gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_hover_leave_cb);
 }
 
 // Fork: highlight the card of active tasks
@@ -276,6 +287,10 @@ static void errands_task_init(ErrandsTask *self) {
   errands_add_action(self->ag, "cancel", on_cancel_action_cb, self, NULL);
   errands_add_action(self->ag, "delete", on_delete_action_cb, self, NULL);
   errands_add_action(self->ag, "export", on_export_action_cb, self, NULL);
+  errands_add_action(self->ag, "move-up", on_move_up_action_cb, self, NULL);     // Fork
+  errands_add_action(self->ag, "move-down", on_move_down_action_cb, self, NULL); // Fork
+  // Fork: hover buttons start hidden (invisible and not clickable, but keeping their space so nothing jumps)
+  on_hover_leave_cb(self);
   GSimpleAction *add_task_action = errands_add_action(self->ag, "add-task", on_add_task_action_cb, self, NULL);
   g_simple_action_set_enabled(add_task_action, FALSE);
 }
@@ -533,9 +548,91 @@ static void on_drag_begin_cb(GtkDragSource *source, GdkDrag *drag, ErrandsTask *
   g_object_set(gtk_drag_icon_get_for_drag(drag), "child", g_object_new(GTK_TYPE_BUTTON, "label", label, NULL), NULL);
 }
 
+// Fork: where a dragged task would land on this task
+typedef enum { DROP_BEFORE, DROP_INSIDE, DROP_AFTER } DropZone;
+
+static DropZone get_drop_zone(ErrandsTask *task, double y) {
+  int height = gtk_widget_get_height(task->card);
+  if (height <= 0) return DROP_INSIDE;
+  if (y < height * 0.3) return DROP_BEFORE;
+  if (y > height * 0.7) return DROP_AFTER;
+  return DROP_INSIDE;
+}
+
+static void clear_drop_marks(ErrandsTask *task) {
+  gtk_widget_remove_css_class(task->card, "drop-before");
+  gtk_widget_remove_css_class(task->card, "drop-after");
+}
+
+// Fork: show a line above or below the task while dragging over it
+static GdkDragAction on_drop_motion_cb(GtkDropTarget *target, double x, double y, ErrandsTask *task) {
+  clear_drop_marks(task);
+  switch (get_drop_zone(task, y)) {
+  case DROP_BEFORE: gtk_widget_add_css_class(task->card, "drop-before"); break;
+  case DROP_AFTER: gtk_widget_add_css_class(task->card, "drop-after"); break;
+  default: break;
+  }
+  return GDK_ACTION_MOVE;
+}
+
+static void on_drop_leave_cb(GtkDropTarget *target, ErrandsTask *task) { clear_drop_marks(task); }
+
+// Find a task by UID among the tasks of a model
+static ErrandsTaskItem *find_task_in_model(GListModel *model, const char *uid) {
+  for (guint i = 0; i < g_list_model_get_n_items(model); i++) {
+    g_autoptr(ErrandsTaskItem) item = g_list_model_get_item(model, i);
+    if (g_str_equal(errands_task_item_get_uid(item), uid)) return item; // The model keeps a reference
+  }
+  return NULL;
+}
+
 static gboolean on_drop_cb(GtkDropTarget *target, const GValue *value, double x, double y, ErrandsTask *task) {
+  clear_drop_marks(task);
   ErrandsTaskItem *drop_item = g_value_get_object(value);
   ErrandsTaskItem *tgt_item = task->item;
   if (!tgt_item || !drop_item) return FALSE;
-  return errands_task_item_move(drop_item, tgt_item, errands_task_item_get_list(tgt_item));
+
+  DropZone zone = get_drop_zone(task, y);
+  // Middle of the task: make the dropped task a sub-task (original behavior)
+  if (zone == DROP_INSIDE) return errands_task_item_move(drop_item, tgt_item, errands_task_item_get_list(tgt_item));
+
+  // Fork: top / bottom of the task: place the dropped task before / after it, at the same level
+  if (drop_item == tgt_item) return FALSE;
+  ErrandsTaskItem *tgt_parent = errands_task_item_get_parent(tgt_item);
+  ErrandsTaskListItem *tgt_list = errands_task_item_get_list(tgt_item);
+  // A task can't go next to one of its own sub-tasks (it would become its own parent)
+  for (ErrandsTaskItem *p = tgt_parent; p; p = errands_task_item_get_parent(p)) {
+    if (p != drop_item) continue;
+    errands_window_add_toast(_("Can't make task a sub-task of itself."), 5);
+    return FALSE;
+  }
+  g_autofree gchar *uid = g_strdup(errands_task_item_get_uid(drop_item));
+  // First give it the same parent (and list) as the target, if needed
+  if (errands_task_item_get_parent(drop_item) != tgt_parent || errands_task_item_get_list(drop_item) != tgt_list)
+    errands_task_item_move(drop_item, tgt_parent, tgt_list);
+  // Moving to another list creates a new task object: look it up again
+  ErrandsTaskItem *moved = find_task_in_model(G_LIST_MODEL(errands_task_item_get_parent_model(tgt_item)), uid);
+  if (!moved) return FALSE;
+  errands_task_list_reorder(state.main_window->task_list, moved, tgt_item, zone == DROP_AFTER);
+  return TRUE;
+}
+
+// ---------- FORK: HOVER BUTTONS AND MOVE ACTIONS ---------- //
+
+static void on_hover_enter_cb(ErrandsTask *self) {
+  gtk_widget_set_opacity(self->hover_btns, 1.0);
+  gtk_widget_set_can_target(self->hover_btns, TRUE);
+}
+
+static void on_hover_leave_cb(ErrandsTask *self) {
+  gtk_widget_set_opacity(self->hover_btns, 0.0);
+  gtk_widget_set_can_target(self->hover_btns, FALSE);
+}
+
+static void on_move_up_action_cb(GSimpleAction *action, GVariant *param, ErrandsTask *self) {
+  if (self->item) errands_task_list_move_task(state.main_window->task_list, self->item, -1);
+}
+
+static void on_move_down_action_cb(GSimpleAction *action, GVariant *param, ErrandsTask *self) {
+  if (self->item) errands_task_list_move_task(state.main_window->task_list, self->item, 1);
 }

@@ -16,6 +16,7 @@
 
 #include <gio/gio.h>
 #include <glib/gi18n.h>
+#include <glib/gstdio.h>
 #include <gtk/gtk.h>
 
 #define ITEM_PATH "/StatusNotifierItem"
@@ -281,6 +282,41 @@ static void on_watcher_appeared_cb(GDBusConnection *conn, const char *name, cons
 static void on_watcher_vanished_cb(GDBusConnection *conn, const char *name, gpointer user_data) {
   g_message("Tray: No panel watcher available (no system tray?)");
 }
+
+// ---------- AUTOSTART ---------- //
+
+// ~/.config/autostart/<app id>.desktop (the real home folder, also inside the Flatpak)
+static gchar *autostart_file_path(void) {
+  return g_build_filename(g_get_home_dir(), ".config", "autostart", APP_ID ".desktop", NULL);
+}
+
+gboolean errands_tray_get_autostart(void) {
+  g_autofree gchar *path = autostart_file_path();
+  return g_file_test(path, G_FILE_TEST_EXISTS);
+}
+
+void errands_tray_set_autostart(gboolean enabled) {
+  g_autofree gchar *path = autostart_file_path();
+  if (!enabled) {
+    if (g_remove(path) == 0) g_message("Tray: Autostart disabled");
+    return;
+  }
+  g_autofree gchar *dir = g_path_get_dirname(path);
+  g_mkdir_with_parents(dir, 0755);
+  // "--hidden": start with the window hidden, only the tray icon is shown
+  g_autofree gchar *contents = g_strdup_printf("[Desktop Entry]\n"
+                                               "Type=Application\n"
+                                               "Name=Errands\n"
+                                               "Exec=flatpak run %s --hidden\n"
+                                               "Icon=%s\n"
+                                               "X-GNOME-Autostart-enabled=true\n",
+                                               APP_ID, APP_ID);
+  g_autoptr(GError) error = NULL;
+  if (!g_file_set_contents(path, contents, -1, &error)) g_warning("Tray: Failed to enable autostart: %s", error->message);
+  else g_message("Tray: Autostart enabled (%s)", path);
+}
+
+// ---------- INIT ---------- //
 
 void errands_tray_init(void) {
   if (connection) return;

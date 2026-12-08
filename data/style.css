@@ -140,3 +140,13 @@ splitbutton > menubutton > button > arrow {
 .task-active-btn:not(:checked) {
     opacity: 0.5;
 }
+
+/* Fork: drag and drop marks (place before / after a task) */
+
+.card.drop-before {
+    box-shadow: inset 0 3px 0 0 var(--accent-bg-color);
+}
+
+.card.drop-after {
+    box-shadow: inset 0 -3px 0 0 var(--accent-bg-color);
+}

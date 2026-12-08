@@ -895,3 +895,24 @@ msgstr "Terminées : %d / %d"
 
 msgid "Open"
 msgstr "Ouvrir"
+
+msgid "Start hidden in the system tray when you log in"
+msgstr "Démarrer réduit dans la barre des tâches à l’ouverture de la session"
+
+msgid "Sub-Tasks Inherit Color"
+msgstr "Couleur héritée par les sous-tâches"
+
+msgid "New sub-tasks get the color of their parent task"
+msgstr "Les nouvelles sous-tâches prennent la couleur de leur tâche principale"
+
+msgid "Manual"
+msgstr "Manuel"
+
+msgid "Sorted manually"
+msgstr "Tri manuel activé"
+
+msgid "Move Up"
+msgstr "Monter"
+
+msgid "Move Down"
+msgstr "Descendre"

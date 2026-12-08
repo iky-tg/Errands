@@ -279,6 +279,21 @@ void errands_data_set_cancelled(icalcomponent *ical, bool value) {
   errands_data_set_changed(ical, icaltime_now());
 }
 
+// Fork: manual order of a task among its siblings
+bool errands_data_get_sort_order(icalcomponent *ical, gint64 *value) {
+  const char *val = get_x_prop_value(ical, "X-APPLE-SORT-ORDER", NULL);
+  if (!val) return false;
+  *value = g_ascii_strtoll(val, NULL, 10);
+  return true;
+}
+
+void errands_data_set_sort_order(icalcomponent *ical, gint64 value) {
+  g_autofree gchar *str = g_strdup_printf("%" G_GINT64_FORMAT, value);
+  set_x_prop_value(ical, "X-APPLE-SORT-ORDER", str);
+  errands_data_set_synced(ical, false);
+  errands_data_set_changed(ical, icaltime_now());
+}
+
 // Fork: mark a task as active (IN-PROCESS) or not (NEEDS-ACTION)
 void errands_data_set_active(icalcomponent *ical, bool value) {
   icalproperty_status status = icalcomponent_get_status(ical);

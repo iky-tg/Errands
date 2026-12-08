@@ -23,6 +23,7 @@ typedef struct {
 
   // CLI flags
   gboolean sync_and_quit;
+  gboolean start_hidden; // Fork: "--hidden", start with only the tray icon (used by autostart)
 } State;
 
 // Global state object

@@ -244,7 +244,8 @@ static void errands_settings_class_init(ErrandsSettingsClass *class) {
 
   obj_properties[PROP_THEME] = g_param_spec_int("theme", "Theme", "Theme", 0, 4, 0, G_PARAM_READWRITE);
   obj_properties[PROP_SORT_BY] =
-      g_param_spec_int("sort-by", "Sort By", "Sort By", 0, 3, SORT_TYPE_CREATION_DATE, G_PARAM_READWRITE);
+      g_param_spec_int("sort-by", "Sort By", "Sort By", 0, SORT_TYPE_MANUAL, SORT_TYPE_CREATION_DATE,
+                        G_PARAM_READWRITE); // Fork: up to SORT_TYPE_MANUAL
   obj_properties[PROP_SORT_ORDER] =
       g_param_spec_int("sort-order", "Sort Order", "Sort Order", 0, 1, SORT_ORDER_DESC, G_PARAM_READWRITE);
   obj_properties[PROP_SYNC_INTERVAL] =

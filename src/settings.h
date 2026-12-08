@@ -10,6 +10,7 @@ typedef enum {
   SORT_TYPE_START_DATE,
   SORT_TYPE_DUE_DATE,
   SORT_TYPE_PRIORITY,
+  SORT_TYPE_MANUAL, // Fork: order chosen by the user (arrows, drag and drop)
 } ErrandsSettingsSortType;
 
 typedef enum {

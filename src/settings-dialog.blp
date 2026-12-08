@@ -48,6 +48,18 @@ template $ErrandsSettingsDialog: Adw.PreferencesDialog {
         title: _("Run in the Background");
       }
 
+      // Fork: start at login, hidden in the system tray
+      Adw.SwitchRow autostart {
+        title: _("Launch at Startup");
+        subtitle: _("Start hidden in the system tray when you log in");
+      }
+
+      // Fork: new sub-tasks take the color of their parent task
+      Adw.SwitchRow inherit_color {
+        title: _("Sub-Tasks Inherit Color");
+        subtitle: _("New sub-tasks get the color of their parent task");
+      }
+
       // Adw.SwitchRow startup {
       //   title: _("Launch at Startup");
       //   notify::active => $on_startup_toggled_cb(template);
