@@ -110,6 +110,13 @@ template $ErrandsTaskProperties: Adw.Bin {
                 }
               }
             }
+
+            // Fork: optionally give the same color to all sub-tasks (every level) when the panel is closed.
+            // Only shown for tasks that have sub-tasks. Reset to "off" every time the panel opens.
+            Adw.SwitchRow color_sub_tasks_row {
+              title: _("Apply to Sub-Tasks");
+              subtitle: _("Including their own sub-tasks");
+            }
           }
 
           Adw.PreferencesGroup attachments {

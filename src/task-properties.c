@@ -64,6 +64,7 @@ struct _ErrandsTaskProperties {
   AdwComboRow *priority;
   ErrandsColorButton *color;
   GtkWidget *reset_color_btn;
+  AdwSwitchRow *color_sub_tasks_row; // Fork
   GtkTextView *text_view;
   GtkTextBuffer *buffer;
   GtkWidget *undo_btn;
@@ -94,6 +95,7 @@ static void errands_task_properties_class_init(ErrandsTaskPropertiesClass *klass
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskProperties, priority);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskProperties, color);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskProperties, reset_color_btn);
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskProperties, color_sub_tasks_row);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskProperties, text_view);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskProperties, buffer);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskProperties, undo_btn);
@@ -208,6 +210,10 @@ static inline void set_item(ErrandsTaskProperties *self, ErrandsTaskItem *item) 
   if (curr_color) gdk_rgba_parse(&color, curr_color);
   errands_color_button_set_rgba(self->color, &color);
   gtk_widget_set_visible(GTK_WIDGET(self->reset_color_btn), curr_color != NULL);
+  // Fork: "Apply to Sub-Tasks" switch, off by default, only for tasks with sub-tasks
+  adw_switch_row_set_active(self->color_sub_tasks_row, FALSE);
+  gtk_widget_set_visible(GTK_WIDGET(self->color_sub_tasks_row),
+                         g_list_model_get_n_items(errands_task_item_get_children_model(item)) > 0);
 
   // Notes
   const char *notes = errands_task_item_get_notes(item);
@@ -299,6 +305,16 @@ void errands_task_properties_show_tags(ErrandsTaskProperties *self, ErrandsTaskI
   adw_view_stack_set_visible_child_name(self->stack, "tags");
 }
 
+// Fork: give `color` to every sub-task of `item` (and their sub-tasks...)
+static void set_color_recursive(ErrandsTaskItem *item, const char *color) {
+  GListModel *children = errands_task_item_get_children_model(item);
+  for (guint i = 0; i < g_list_model_get_n_items(children); i++) {
+    g_autoptr(ErrandsTaskItem) child = g_list_model_get_item(children, i);
+    if (g_strcmp0(errands_task_item_get_color(child), color) != 0) errands_task_item_set_color(child, color);
+    set_color_recursive(child, color);
+  }
+}
+
 void errands_task_properties_close(ErrandsTaskProperties *self) {
   g_message("Task Properties: Close");
 
@@ -355,6 +371,11 @@ void errands_task_properties_close(ErrandsTaskProperties *self) {
   GdkRGBA rgba = errands_color_button_get_rgba(self->color);
   const char *color = gdk_rgba_to_str(&rgba);
   errands_task_item_set_color(self->item, color);
+  // Fork: copy the task's color to all its sub-tasks, at every level
+  if (adw_switch_row_get_active(self->color_sub_tasks_row)) {
+    set_color_recursive(self->item, errands_task_item_get_color(self->item));
+    adw_switch_row_set_active(self->color_sub_tasks_row, FALSE);
+  }
 
   // Notes
   GtkTextIter start, end;

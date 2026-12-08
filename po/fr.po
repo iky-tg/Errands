@@ -736,3 +736,9 @@ msgstr "Tâches actives"
 
 msgid "Show Active Tasks Only"
 msgstr "Afficher seulement les tâches actives"
+
+msgid "Apply to Sub-Tasks"
+msgstr "Appliquer aux sous-tâches"
+
+msgid "Including their own sub-tasks"
+msgstr "Y compris leurs propres sous-tâches"
