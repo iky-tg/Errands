@@ -32,16 +32,35 @@
 - **Complete French translation**.
 - A crash fix and a fix for the Flatpak development build.
 
-## Build and install this fork
+## Install this fork
 
 This fork is not on Flathub. It installs as a separate app (`io.github.mrvladus.List.Devel`), next to the official Errands, which you can keep.
 
-You need `git`, `flatpak` and `flatpak-builder`, with the Flathub repository enabled. Then:
+### Option 1: install the ready-made file (easiest)
+
+1. Download `Errands-fork.flatpak` from the [latest release](https://github.com/iky-tg/Errands/releases/latest).
+2. Install it by double-clicking it, or with:
+
+```sh
+flatpak install --user Errands-fork.flatpak
+```
+
+The GNOME runtime it needs is downloaded automatically from Flathub.
+
+### Option 2: build it yourself
+
+You need `git`, `flatpak` and `flatpak-builder`, and the GNOME 51 SDK:
+
+```sh
+flatpak install flathub org.gnome.Sdk//51 org.gnome.Platform//51
+```
+
+Then:
 
 ```sh
 git clone -b mes-modifs https://github.com/iky-tg/Errands.git
 cd Errands
-flatpak-builder --user --install --install-deps-from=flathub --force-clean _flatpak-build tools/flatpak/io.github.mrvladus.List.Devel.json
+flatpak-builder --user --install --force-clean _flatpak-build tools/flatpak/io.github.mrvladus.List.Devel.json
 flatpak run io.github.mrvladus.List.Devel
 ```
 
