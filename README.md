@@ -1,3 +1,7 @@
+> [!NOTE]
+> **This is a modified (unofficial) version of [Errands](https://github.com/mrvladus/Errands) by Vlad Krupinskii.**
+> It is not the original software and is not supported by its author. Please report problems with this fork here, not on the original project.
+
 <div align="center">
   <img src="data/icons/io.github.mrvladus.List.svg" width="150" height="150">
 
@@ -15,6 +19,40 @@
 </p>
 
 </div>
+
+## What this fork adds
+
+- **Active tasks**: mark the tasks you are currently working on. They are highlighted, shown at the top of the list, and can be filtered with an "active only" filter.
+- **Manual order**: move tasks up and down with arrow buttons or by drag and drop.
+- **Expand / collapse all** sub-tasks, and the expanded / collapsed state is remembered when you switch lists or restart the app.
+- **Better completed / cancelled filters**: hide all of them, or only the main tasks (sub-tasks of an unfinished task stay visible).
+- **Sub-task colors**: option to apply a task's color to all its sub-tasks, and new sub-tasks inherit the color.
+- **System tray icon**, with an option to start Errands in the tray at login.
+- **Rename and copy buttons**: rename a task directly, or copy its title to the clipboard.
+- **Complete French translation**.
+- A crash fix and a fix for the Flatpak development build.
+
+## Build and install this fork
+
+This fork is not on Flathub. It installs as a separate app (`io.github.mrvladus.List.Devel`), next to the official Errands, which you can keep.
+
+You need `git`, `flatpak` and `flatpak-builder`, with the Flathub repository enabled. Then:
+
+```sh
+git clone -b mes-modifs https://github.com/iky-tg/Errands.git
+cd Errands
+flatpak-builder --user --install --install-deps-from=flathub --force-clean _flatpak-build tools/flatpak/io.github.mrvladus.List.Devel.json
+flatpak run io.github.mrvladus.List.Devel
+```
+
+## About this fork
+
+I am not an experienced developer: these changes were written with the help of Claude (an AI assistant), then tested in daily use for several days.
+All credit for Errands itself goes to its author, Vlad Krupinskii. The original license (zlib) applies.
+
+---
+
+## Original Errands
 
 **Features:**
 
