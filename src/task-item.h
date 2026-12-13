@@ -44,6 +44,7 @@ gboolean errands_task_item_get_cancelled(ErrandsTaskItem *self);
 gboolean errands_task_item_get_active(ErrandsTaskItem *self); // Fork
 // Fork: manual order among siblings (smaller = higher in the list)
 gint64 errands_task_item_get_manual_order(ErrandsTaskItem *self);
+gboolean errands_task_item_has_manual_order(ErrandsTaskItem *self); // Fork
 void errands_task_item_set_manual_order(ErrandsTaskItem *self, gint64 order);
 guint errands_task_item_get_priority(ErrandsTaskItem *self);
 

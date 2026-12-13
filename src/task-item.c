@@ -124,6 +124,13 @@ static void get_property(GObject *object, guint prop_id, GValue *value, GParamSp
   }
 }
 
+// Fork: sort the list again after a change that can move the task (priority, dates).
+// Not while the task is being loaded (lock), to avoid sorting once per task at startup.
+static void resort_task_list(ErrandsTaskItem *self) {
+  if (self->lock || !state.main_window || !state.main_window->task_list) return;
+  errands_task_list_sort(state.main_window->task_list, GTK_SORTER_CHANGE_DIFFERENT);
+}
+
 static void set_property(GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec) {
   ErrandsTaskItem *self = ERRANDS_TASK_ITEM(object);
   switch (prop_id) {
@@ -247,6 +254,7 @@ static void set_property(GObject *object, guint prop_id, const GValue *value, GP
     self->priority = new_priority;
     errands_data_set_priority(self->ical, self->priority);
     save_and_push(self);
+    resort_task_list(self); // Fork
   } break;
 
   case PROP_PERCENT_COMPLETE: {
@@ -275,6 +283,7 @@ static void set_property(GObject *object, guint prop_id, const GValue *value, GP
     self->dtstart = new_time;
     errands_data_set_start(self->ical, self->dtstart);
     save_and_push(self);
+    resort_task_list(self); // Fork
   } break;
 
   case PROP_DTEND: {
@@ -284,6 +293,7 @@ static void set_property(GObject *object, guint prop_id, const GValue *value, GP
     self->dtend = new_time;
     errands_data_set_due(self->ical, self->dtend);
     save_and_push(self);
+    resort_task_list(self); // Fork
     // Covers both edits in the UI and changes merged by sync
     if (state.main_window && state.main_window->task_list) errands_task_list_refilter_today(state.main_window->task_list);
   } break;
@@ -920,6 +930,8 @@ gboolean errands_task_item_get_active(ErrandsTaskItem *self) { return self->acti
 
 // Fork: manual order. Tasks never ordered by hand get minus their creation time,
 // so they come first, newest at the top (like new tasks in the default sort).
+gboolean errands_task_item_has_manual_order(ErrandsTaskItem *self) { return self->has_manual_order; }
+
 gint64 errands_task_item_get_manual_order(ErrandsTaskItem *self) {
   if (self->has_manual_order) return self->manual_order;
   return -(gint64)icaltime_as_timet(errands_data_get_created(self->ical));

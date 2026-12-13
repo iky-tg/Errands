@@ -297,6 +297,22 @@ static gboolean tree_filter_func(GtkTreeListRow *row, ErrandsTaskList *self) {
   return true;
 }
 
+// Fork: order of two tasks that the chosen sort sees as equal (same priority, same date...).
+// Tasks placed by hand come first, in their manual order. Then the others, oldest first,
+// so a new task goes to the bottom. Always the same rule, so the order stays consistent.
+static int tie_break(ErrandsTaskItem *a, ErrandsTaskItem *b) {
+  gboolean has_a = errands_task_item_has_manual_order(a);
+  gboolean has_b = errands_task_item_has_manual_order(b);
+  if (has_a != has_b) return has_a ? -1 : 1;
+  if (has_a) {
+    gint64 order_a = errands_task_item_get_manual_order(a);
+    gint64 order_b = errands_task_item_get_manual_order(b);
+    return (order_a > order_b) - (order_a < order_b);
+  }
+  return icaltime_compare(errands_data_get_created(errands_task_item_get_ical(a)),
+                          errands_data_get_created(errands_task_item_get_ical(b)));
+}
+
 static int sort_func(ErrandsTaskItem *a, ErrandsTaskItem *b, ErrandsTaskList *self) {
   // Cancelled
   gboolean cancelled_a = errands_task_item_get_cancelled(a);
@@ -320,35 +336,48 @@ static int sort_func(ErrandsTaskItem *a, ErrandsTaskItem *b, ErrandsTaskList *se
   gboolean active_b = errands_task_item_get_active(b);
   if (active_a != active_b) return active_b - active_a;
 
+  // Fork: the chosen sort decides first; when two tasks are equal for it (same priority, same date...),
+  // the manual order decides. So moving a task never switches to the manual sort.
   bool asc_order = errands_settings_get_sort_order(state.settings) == SORT_ORDER_ASC;
+  int result = 0;
   switch (errands_settings_get_sort_by(state.settings)) {
   case SORT_TYPE_CREATION_DATE: {
     icalcomponent *td_a = errands_task_item_get_ical(a);
     icalcomponent *td_b = errands_task_item_get_ical(b);
     icaltimetype creation_date_a = errands_data_get_created(asc_order ? td_b : td_a);
     icaltimetype creation_date_b = errands_data_get_created(asc_order ? td_a : td_b);
-    return icaltime_compare(creation_date_b, creation_date_a);
-  }
+    result = icaltime_compare(creation_date_b, creation_date_a);
+  } break;
   case SORT_TYPE_DUE_DATE: {
     icaltimetype due_a = errands_task_item_get_dtend(asc_order ? b : a);
     icaltimetype due_b = errands_task_item_get_dtend(asc_order ? a : b);
     bool null_a = icaltime_is_null_time(due_a);
     bool null_b = icaltime_is_null_time(due_b);
-    if (null_a != null_b) return null_a - null_b;
-    return icaltime_compare(due_a, due_b);
-  }
-  case SORT_TYPE_PRIORITY:
-    return errands_task_item_get_priority(asc_order ? b : a) - errands_task_item_get_priority(asc_order ? a : b);
+    if (null_a != null_b) result = null_a - null_b;
+    else if (!null_a) result = icaltime_compare(due_a, due_b);
+  } break;
+  case SORT_TYPE_PRIORITY: {
+    // Fork: iCalendar priority is 1 (highest) to 9 (lowest), 0 means "no priority".
+    // Tasks without priority always go last, like tasks without date.
+    gint prio_a = (gint)errands_task_item_get_priority(a);
+    gint prio_b = (gint)errands_task_item_get_priority(b);
+    bool none_a = prio_a == 0;
+    bool none_b = prio_b == 0;
+    if (none_a != none_b) result = none_a - none_b;
+    else if (!none_a) result = asc_order ? prio_b - prio_a : prio_a - prio_b;
+  } break;
   case SORT_TYPE_START_DATE: {
     icaltimetype start_a = errands_task_item_get_dtstart(asc_order ? b : a);
     icaltimetype start_b = errands_task_item_get_dtstart(asc_order ? a : b);
     bool null_a = icaltime_is_null_time(start_a);
     bool null_b = icaltime_is_null_time(start_b);
-    if (null_a != null_b) return null_a - null_b;
-    return icaltime_compare(start_a, start_b);
+    if (null_a != null_b) result = null_a - null_b;
+    else if (!null_a) result = icaltime_compare(start_a, start_b);
+  } break;
+  default: break;
   }
-  default: return 0;
-  }
+  if (result != 0) return result;
+  return tie_break(a, b);
 }
 
 // Fork: the row is kept alive (reference) until the idle callback runs: it could be freed in between
@@ -550,24 +579,18 @@ static void capture_current_order(ErrandsTaskList *self, GListModel *group) {
   }
 }
 
-// Switch to the manual sort if another sort is active, keeping the order currently shown
-static void ensure_manual_sort(ErrandsTaskList *self) {
+// Fork: before moving a task with another sort than "Manual", save the order currently shown for its siblings
+// as their manual order. The chosen sort is kept: the manual order only breaks ties (see sort_func).
+static void prepare_manual_order(ErrandsTaskList *self, GListModel *group) {
   if (errands_settings_get_sort_by(state.settings) == SORT_TYPE_MANUAL) return;
-  for (guint i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(task_lists_model)); i++) {
-    g_autoptr(ErrandsTaskListItem) list = g_list_model_get_item(G_LIST_MODEL(task_lists_model), i);
-    capture_current_order(self, G_LIST_MODEL(list->tasks));
-  }
-  errands_settings_set_sort_by(state.settings, SORT_TYPE_MANUAL);
-  if (self->sort_by_action) g_simple_action_set_state(self->sort_by_action, g_variant_new_string("manual"));
-  errands_window_add_toast(_("Sorted manually"), 2);
-  g_message("Task List: Switched to manual sort");
+  capture_current_order(self, group);
 }
 
 void errands_task_list_reorder(ErrandsTaskList *self, ErrandsTaskItem *item, ErrandsTaskItem *target, gboolean after) {
   if (!item || !target || item == target) return;
   GListModel *group = G_LIST_MODEL(errands_task_item_get_parent_model(target));
   if (G_LIST_MODEL(errands_task_item_get_parent_model(item)) != group) return; // Not siblings
-  ensure_manual_sort(self);
+  prepare_manual_order(self, group);
   // Siblings in their current manual order, without the moved task
   g_autoptr(GPtrArray) tasks = model_to_array(group);
   g_ptr_array_sort(tasks, manual_order_ptr_cb);
