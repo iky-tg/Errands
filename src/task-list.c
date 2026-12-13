@@ -35,6 +35,7 @@ static void on_buffer_changed_cb(ErrandsTaskList *self, GtkTextBuffer *buffer);
 static void on_task_list_search_cb(ErrandsTaskList *self, GtkSearchEntry *entry);
 static void on_listview_activate_cb(GtkListView *list_view, guint position);
 static void on_show_properties_toggled_cb(ErrandsTaskList *self);
+static void on_filters_changed_cb(GObject *object, GParamSpec *pspec, ErrandsTaskList *self);
 
 static void on_focus_entry_action_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
 static void on_action_add_task_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
@@ -179,6 +180,9 @@ static void errands_task_list_init(ErrandsTaskList *self) {
   errands_add_stateful_action(ag, "sort-by", G_VARIANT_TYPE_STRING, g_variant_new_string(sort_by_str), on_action_sort_by_cb,
                               self);
   self->sort_by_action = G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(ag), "sort-by")); // Fork
+
+  g_signal_connect(state.settings, "notify::show-completed", G_CALLBACK(on_filters_changed_cb), self);
+  g_signal_connect(state.settings, "notify::show-cancelled", G_CALLBACK(on_filters_changed_cb), self);
 
   gtk_search_bar_connect_entry(GTK_SEARCH_BAR(self->search_bar), GTK_EDITABLE(self->search_entry));
 
@@ -459,26 +463,24 @@ static void on_action_rename_cb(GSimpleAction *action, GVariant *param, ErrandsT
 
 static void on_action_delete_completed_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self) {
   if (!self->item) return;
-  int deleted_n = errands_task_list_item_delete_completed(self->item);
-  if (deleted_n == 0) {
+  gboolean deleted = errands_task_list_item_delete_completed(self->item);
+  if (!deleted) {
     errands_window_add_toast(_("No tasks to delete"), 2);
     return;
   }
-  errands_task_list_item_remove_deleted_tasks(self->item);
   errands_task_list_filter(self, GTK_FILTER_CHANGE_DIFFERENT);
-  errands_window_add_toast(tmp_str_printf(ngettext("Deleted %d task", "Deleted %d tasks", deleted_n), deleted_n), 2);
+  errands_window_add_toast(tmp_str_printf(_("Tasks deleted")), 2);
 }
 
 static void on_action_delete_cancelled_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self) {
   if (!self->item) return;
-  int deleted_n = errands_task_list_item_delete_cancelled(self->item);
-  if (deleted_n == 0) {
+  gboolean deleted = errands_task_list_item_delete_cancelled(self->item);
+  if (!deleted) {
     errands_window_add_toast(_("No tasks to delete"), 2);
     return;
   }
-  errands_task_list_item_remove_deleted_tasks(self->item);
   errands_task_list_filter(self, GTK_FILTER_CHANGE_DIFFERENT);
-  errands_window_add_toast(tmp_str_printf(ngettext("Deleted %d task", "Deleted %d tasks", deleted_n), deleted_n), 2);
+  errands_window_add_toast(tmp_str_printf(_("Tasks deleted")), 2);
 }
 
 static void on_action_delete_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self) {
@@ -839,7 +841,7 @@ static void print_draw_page(GtkPrintOperation *operation, GtkPrintContext *conte
   cairo_stroke(cr);
 }
 
-void start_print(GString *str) {
+static void start_print(GString *str) {
   g_autoptr(GtkPrintOperation) print = gtk_print_operation_new();
   g_signal_connect(print, "draw-page", G_CALLBACK(print_draw_page), (gpointer)str);
   g_signal_connect(print, "begin-print", G_CALLBACK(begin_print), (gpointer)str);
@@ -1034,4 +1036,8 @@ static void on_show_properties_toggled_cb(ErrandsTaskList *self) {
                                      opened ? ADW_TOOLBAR_RAISED_BORDER : ADW_TOOLBAR_FLAT);
   if (opened) return;
   errands_task_properties_close(self->properties);
+}
+
+static void on_filters_changed_cb(GObject *object, GParamSpec *pspec, ErrandsTaskList *self) {
+  errands_task_list_refilter_today(self);
 }

@@ -3,10 +3,16 @@
 
 #pragma once
 
-#include "glib.h"
 #include "task-list-item.h"
 
+#include <glib.h>
 #include <libical/ical.h>
+
+typedef enum {
+  ERRANDS_DELETION_FILTER_ANY,
+  ERRANDS_DELETION_FILTER_COMPLETED,
+  ERRANDS_DELETION_FILTER_CANCELLED,
+} ErrandsDeletionFilter;
 
 #define ERRANDS_TYPE_TASK_ITEM (errands_task_item_get_type())
 G_DECLARE_FINAL_TYPE(ErrandsTaskItem, errands_task_item, ERRANDS, TASK_ITEM, GObject)
@@ -17,13 +23,12 @@ ErrandsTaskItem *errands_task_item_create_task(ErrandsTaskItem *parent, const ch
 
 // Update "uncompleted-count" and "has-no-children" properties
 void errands_task_item_update(ErrandsTaskItem *self);
-bool errands_task_item_is_due(ErrandsTaskItem *self);
+gboolean errands_task_item_is_due(ErrandsTaskItem *self);
 void errands_task_item_add_tag(ErrandsTaskItem *self, const char *tag);
 void errands_task_item_remove_tag(ErrandsTaskItem *self, const char *tag);
-void errands_task_item_delete(ErrandsTaskItem *self);
-int errands_task_item_delete_completed(ErrandsTaskItem *self);
-int errands_task_item_delete_cancelled(ErrandsTaskItem *self);
-int errands_task_item_remove_deleted_tasks(ErrandsTaskItem *self);
+// Delete task recursively.
+// Returns `TRUE` if task was deleted.
+gboolean errands_task_item_delete(ErrandsTaskItem *self, ErrandsDeletionFilter filter);
 bool errands_task_item_export(ErrandsTaskItem *self, const char *path);
 bool errands_task_item_move(ErrandsTaskItem *self, ErrandsTaskItem *parent, ErrandsTaskListItem *list);
 void errands_task_item_print(ErrandsTaskItem *self, GString *s, guint indent, guint max_line_width);
@@ -41,7 +46,7 @@ gboolean errands_task_item_get_active(ErrandsTaskItem *self); // Fork
 gint64 errands_task_item_get_manual_order(ErrandsTaskItem *self);
 void errands_task_item_set_manual_order(ErrandsTaskItem *self, gint64 order);
 guint errands_task_item_get_priority(ErrandsTaskItem *self);
-const char *errands_task_item_get_priority_as_string(ErrandsTaskItem *self);
+
 // Get priority as translated string
 const char *errands_task_item_get_priority_as_tstring(ErrandsTaskItem *self);
 const char *errands_task_item_get_color(ErrandsTaskItem *self);

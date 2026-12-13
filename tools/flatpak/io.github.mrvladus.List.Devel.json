@@ -79,7 +79,7 @@
         {
           "type": "git",
           "url": "https://github.com/libical/libical.git",
-          "tag": "v4.0.8"
+          "tag": "v4.0.9"
         }
       ]
     },
