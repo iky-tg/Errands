@@ -19,6 +19,8 @@ void errands_data_cleanup(void);
 bool errands_data_get_cancelled(icalcomponent *ical);
 // Fork: "active" task = iCalendar STATUS:IN-PROCESS
 bool errands_data_get_active(icalcomponent *ical);
+// Fork: "paused" task = X-ERRANDS-PAUSED:1
+bool errands_data_get_paused(icalcomponent *ical);
 bool errands_data_get_deleted(icalcomponent *ical);
 bool errands_data_get_notified(icalcomponent *ical);
 bool errands_data_get_synced(icalcomponent *ical);
@@ -43,6 +45,7 @@ GStrv errands_data_get_tags(icalcomponent *ical);
 
 void errands_data_set_cancelled(icalcomponent *ical, bool value);
 void errands_data_set_active(icalcomponent *ical, bool value);
+void errands_data_set_paused(icalcomponent *ical, bool value); // Fork
 // Fork: manual order of a task among its siblings (X-APPLE-SORT-ORDER, also used by Apple Reminders and Tasks.org).
 // Returns false if the task has no manual order yet.
 bool errands_data_get_sort_order(icalcomponent *ical, gint64 *value);

@@ -5,6 +5,10 @@
 #include "goa/goa-generated.h"
 #include "settings.h"
 #include "utils.h"
+#include "state.h"     // Fork
+#include "task-list.h" // Fork
+#include "ui-state.h"  // Fork
+#include "window.h"    // Fork
 #define GOA_API_IS_SUBJECT_TO_CHANGE
 #include <goa/goa.h>
 
@@ -27,6 +31,7 @@ struct _ErrandsSettingsDialog {
   GtkWidget *background;
   GtkWidget *autostart;     // Fork
   GtkWidget *inherit_color; // Fork
+  GtkWidget *paused_position; // Fork
   // GtkWidget *startup;
   GtkWidget *sync_enabled;
   GtkWidget *sync_interval;
@@ -52,6 +57,7 @@ static void errands_settings_dialog_class_init(ErrandsSettingsDialogClass *class
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, background);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, autostart);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, inherit_color);
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, paused_position);
   // gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, startup);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, sync_enabled);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsSettingsDialog, sync_interval);
@@ -80,6 +86,13 @@ static void on_inherit_color_toggled_cb(ErrandsSettingsDialog *self) {
   errands_ui_state_set_inherit_color(adw_switch_row_get_active(ADW_SWITCH_ROW(self->inherit_color)));
 }
 
+// Fork: "Paused Tasks" position (0: right after the active tasks, 1: at the bottom)
+static void on_paused_position_changed_cb(ErrandsSettingsDialog *self) {
+  errands_ui_state_set_paused_at_bottom(adw_combo_row_get_selected(ADW_COMBO_ROW(self->paused_position)) == 1);
+  if (state.main_window && state.main_window->task_list)
+    errands_task_list_sort(state.main_window->task_list, GTK_SORTER_CHANGE_DIFFERENT);
+}
+
 ErrandsSettingsDialog *errands_settings_dialog_new() {
   ErrandsSettingsDialog *dialog = g_object_ref_sink(g_object_new(ERRANDS_TYPE_SETTINGS_DIALOG, NULL));
 
@@ -88,6 +101,8 @@ ErrandsSettingsDialog *errands_settings_dialog_new() {
   adw_switch_row_set_active(ADW_SWITCH_ROW(dialog->inherit_color), errands_ui_state_get_inherit_color());
   g_signal_connect_swapped(dialog->autostart, "notify::active", G_CALLBACK(on_autostart_toggled_cb), dialog);
   g_signal_connect_swapped(dialog->inherit_color, "notify::active", G_CALLBACK(on_inherit_color_toggled_cb), dialog);
+  adw_combo_row_set_selected(ADW_COMBO_ROW(dialog->paused_position), errands_ui_state_get_paused_at_bottom() ? 1 : 0);
+  g_signal_connect_swapped(dialog->paused_position, "notify::selected", G_CALLBACK(on_paused_position_changed_cb), dialog);
 
   g_object_bind_property(state.settings, "background", dialog->background, "active",
                          G_BINDING_SYNC_CREATE | G_BINDING_BIDIRECTIONAL);

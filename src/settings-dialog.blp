@@ -60,6 +60,19 @@ template $ErrandsSettingsDialog: Adw.PreferencesDialog {
         subtitle: _("New sub-tasks get the color of their parent task");
       }
 
+      // Fork: where paused tasks go in the list
+      Adw.ComboRow paused_position {
+        title: _("Paused Tasks");
+        subtitle: _("Position in the list");
+
+        model: StringList {
+          strings [
+            _("After Active Tasks"),
+            _("At the Bottom"),
+          ]
+        };
+      }
+
       // Adw.SwitchRow startup {
       //   title: _("Launch at Startup");
       //   notify::active => $on_startup_toggled_cb(template);

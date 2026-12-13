@@ -49,6 +49,8 @@ static void on_action_completed_filter_cb(GSimpleAction *action, GVariant *param
 static void on_action_cancelled_filter_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
 static void on_action_toggle_expand_all_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
 static void on_action_active_only_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
+static void on_action_paused_only_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
+static void on_action_show_all_tasks_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
 static void on_tree_model_items_changed_cb(GListModel *model, guint position, guint removed, guint added,
                                            ErrandsTaskList *self);
 static void restore_expanded_rows(ErrandsTaskList *self);
@@ -165,6 +167,14 @@ static void errands_task_list_init(ErrandsTaskList *self) {
   self->active_only = errands_ui_state_get_active_only();
   errands_add_stateful_action(ag, "active-only", NULL, g_variant_new_boolean(self->active_only), on_action_active_only_cb,
                               self);
+  // Fork: "Show Paused Tasks Only" filter
+  self->paused_only = errands_ui_state_get_paused_only();
+  errands_add_stateful_action(ag, "paused-only", NULL, g_variant_new_boolean(self->paused_only), on_action_paused_only_cb,
+                              self);
+  self->active_only_action = G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(ag), "active-only"));
+  self->paused_only_action = G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(ag), "paused-only"));
+  // Fork: "Show All" unchecks both filters above
+  errands_add_action(ag, "show-all-tasks", on_action_show_all_tasks_cb, self, NULL);
   errands_add_stateful_action(ag, "sort-order", G_VARIANT_TYPE_STRING,
                               g_variant_new_string(errands_settings_get_sort_order(state.settings) == 0 ? "desc" : "asc"),
                               on_action_sort_order_cb, self);
@@ -288,11 +298,31 @@ static gboolean related_to_active(ErrandsTaskItem *item) {
   return has_active_descendant(item);
 }
 
+// Fork: same as above for paused tasks
+static gboolean has_paused_descendant(ErrandsTaskItem *item) {
+  GListModel *children = errands_task_item_get_children_model(item);
+  for (guint i = 0; i < g_list_model_get_n_items(children); i++) {
+    g_autoptr(ErrandsTaskItem) child = g_list_model_get_item(children, i);
+    if (errands_task_item_get_paused(child) || has_paused_descendant(child)) return true;
+  }
+  return false;
+}
+
+static gboolean related_to_paused(ErrandsTaskItem *item) {
+  for (ErrandsTaskItem *t = item; t; t = errands_task_item_get_parent(t))
+    if (errands_task_item_get_paused(t)) return true;
+  return has_paused_descendant(item);
+}
+
 static gboolean tree_filter_func(GtkTreeListRow *row, ErrandsTaskList *self) {
   g_autoptr(ErrandsTaskItem) item = gtk_tree_list_row_get_item(row);
   if (hidden_by_status(item, self->completed_filter, errands_task_item_get_completed)) return false;
   if (hidden_by_status(item, self->cancelled_filter, errands_task_item_get_cancelled)) return false;
-  if (self->active_only && !related_to_active(item)) return false; // Fork
+  // Fork: "active only" and "paused only" filters. Both on: show active and paused tasks.
+  if (self->active_only || self->paused_only) {
+    gboolean shown = (self->active_only && related_to_active(item)) || (self->paused_only && related_to_paused(item));
+    if (!shown) return false;
+  }
   if (self->search_query && !errands_task_item_get_search_matched(item)) return false;
   return true;
 }
@@ -335,6 +365,11 @@ static int sort_func(ErrandsTaskItem *a, ErrandsTaskItem *b, ErrandsTaskList *se
   gboolean active_a = errands_task_item_get_active(a);
   gboolean active_b = errands_task_item_get_active(b);
   if (active_a != active_b) return active_b - active_a;
+
+  // Fork: paused tasks right after the active ones, or at the bottom (setting)
+  gboolean paused_a = errands_task_item_get_paused(a);
+  gboolean paused_b = errands_task_item_get_paused(b);
+  if (paused_a != paused_b) return errands_ui_state_get_paused_at_bottom() ? paused_a - paused_b : paused_b - paused_a;
 
   // Fork: the chosen sort decides first; when two tasks are equal for it (same priority, same date...),
   // the manual order decides. So moving a task never switches to the manual sort.
@@ -544,6 +579,27 @@ static void on_action_active_only_cb(GSimpleAction *action, GVariant *param, Err
   g_simple_action_set_state(action, param);
   self->active_only = g_variant_get_boolean(param);
   errands_ui_state_set_active_only(self->active_only);
+  gtk_filter_changed(self->tree_filter, GTK_FILTER_CHANGE_DIFFERENT);
+  errands_task_list_update(self);
+}
+
+// Fork: "Show Paused Tasks Only" menu item
+static void on_action_paused_only_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self) {
+  g_simple_action_set_state(action, param);
+  self->paused_only = g_variant_get_boolean(param);
+  errands_ui_state_set_paused_only(self->paused_only);
+  gtk_filter_changed(self->tree_filter, GTK_FILTER_CHANGE_DIFFERENT);
+  errands_task_list_update(self);
+}
+
+// Fork: "Show All" menu item: uncheck "Show Active Tasks Only" and "Show Paused Tasks Only"
+static void on_action_show_all_tasks_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self) {
+  self->active_only = FALSE;
+  self->paused_only = FALSE;
+  if (self->active_only_action) g_simple_action_set_state(self->active_only_action, g_variant_new_boolean(FALSE));
+  if (self->paused_only_action) g_simple_action_set_state(self->paused_only_action, g_variant_new_boolean(FALSE));
+  errands_ui_state_set_active_only(FALSE);
+  errands_ui_state_set_paused_only(FALSE);
   gtk_filter_changed(self->tree_filter, GTK_FILTER_CHANGE_DIFFERENT);
   errands_task_list_update(self);
 }

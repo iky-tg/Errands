@@ -90,13 +90,24 @@ template $ErrandsTaskList: Adw.BreakpointBin {
               }
             }
 
-            // Fork: show only active tasks
+            // Fork: show only active / paused tasks
             section {
-              label: _("Active Tasks");
+              label: _("Active or Paused Tasks");
+
+              item {
+                label: _("Show All");
+                action: "task-list.show-all-tasks";
+              }
 
               item {
                 label: _("Show Active Tasks Only");
                 action: "task-list.active-only";
+              }
+
+              // Fork
+              item {
+                label: _("Show Paused Tasks Only");
+                action: "task-list.paused-only";
               }
             }
 

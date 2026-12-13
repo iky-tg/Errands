@@ -249,6 +249,7 @@ static void errands_task_class_init(ErrandsTaskClass *klass) {
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, cancel_btn);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, sub_toggle_btn);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, active_btn);
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, paused_btn);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, hover_btns);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTask, menu_btn);
 
@@ -273,10 +274,17 @@ static void on_active_btn_toggled_cb(ErrandsTask *self) {
   else gtk_widget_remove_css_class(self->card, "task-active");
 }
 
+// Fork: highlight the card of paused tasks
+static void on_paused_btn_toggled_cb(ErrandsTask *self) {
+  if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(self->paused_btn))) gtk_widget_add_css_class(self->card, "task-paused");
+  else gtk_widget_remove_css_class(self->card, "task-paused");
+}
+
 static void errands_task_init(ErrandsTask *self) {
   gtk_widget_init_template(GTK_WIDGET(self));
   // Fork: update the card highlight when the "active" button changes
   g_signal_connect_swapped(self->active_btn, "notify::active", G_CALLBACK(on_active_btn_toggled_cb), self);
+  g_signal_connect_swapped(self->paused_btn, "notify::active", G_CALLBACK(on_paused_btn_toggled_cb), self);
 
   self->ag = errands_add_action_group(self, "task");
   errands_add_action(self->ag, "edit", on_edit_action_cb, self, NULL);
@@ -381,6 +389,10 @@ void errands_task_set_item(ErrandsTask *self, ErrandsTaskItem *item) {
   errands_task_add_binding(self, g_object_bind_property(item, "active", self->active_btn, "active",
                                                         G_BINDING_SYNC_CREATE | G_BINDING_BIDIRECTIONAL));
   errands_task_add_binding(self, g_object_bind_property(item, "activatable", self->active_btn, "visible", G_BINDING_SYNC_CREATE));
+  // Fork: same for the "paused" button
+  errands_task_add_binding(self, g_object_bind_property(item, "paused", self->paused_btn, "active",
+                                                        G_BINDING_SYNC_CREATE | G_BINDING_BIDIRECTIONAL));
+  errands_task_add_binding(self, g_object_bind_property(item, "activatable", self->paused_btn, "visible", G_BINDING_SYNC_CREATE));
   errands_task_item_update(item);
 }
 

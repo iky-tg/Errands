@@ -31,5 +31,13 @@ void errands_ui_state_set_inherit_color(gboolean value);
 gboolean errands_ui_state_get_active_only(void);
 void errands_ui_state_set_active_only(gboolean value);
 
+// Show only paused tasks (and their parents / sub-tasks)
+gboolean errands_ui_state_get_paused_only(void);
+void errands_ui_state_set_paused_only(gboolean value);
+
+// Paused tasks go to the bottom of the list (FALSE: right after the active tasks)
+gboolean errands_ui_state_get_paused_at_bottom(void);
+void errands_ui_state_set_paused_at_bottom(gboolean value);
+
 // Write pending changes to disk now (called when the app quits)
 void errands_ui_state_flush(void);

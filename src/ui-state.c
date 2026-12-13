@@ -9,6 +9,8 @@ static GHashTable *collapsed = NULL; // Set of collapsed task UIDs
 static int completed_filter = -1;    // -1 = not saved yet
 static int cancelled_filter = -1;
 static gboolean active_only = FALSE;
+static gboolean paused_only = FALSE;      // Fork
+static gboolean paused_at_bottom = FALSE; // Fork
 static gboolean inherit_color = FALSE;
 static gchar *file_path = NULL;
 static guint save_id = 0;
@@ -35,6 +37,8 @@ static void ensure_loaded(void) {
   if (g_key_file_has_key(file, "filters", "cancelled", NULL))
     cancelled_filter = clamp_filter(g_key_file_get_integer(file, "filters", "cancelled", NULL));
   active_only = g_key_file_get_boolean(file, "filters", "active_only", NULL);
+  paused_only = g_key_file_get_boolean(file, "filters", "paused_only", NULL);
+  paused_at_bottom = g_key_file_get_boolean(file, "tasks", "paused_at_bottom", NULL);
   inherit_color = g_key_file_get_boolean(file, "tasks", "inherit_color", NULL);
   g_message("UI State: Loaded '%s' (%u collapsed tasks)", file_path, g_hash_table_size(collapsed));
 }
@@ -47,6 +51,8 @@ static void write_file(void) {
   if (completed_filter >= 0) g_key_file_set_integer(file, "filters", "completed", completed_filter);
   if (cancelled_filter >= 0) g_key_file_set_integer(file, "filters", "cancelled", cancelled_filter);
   g_key_file_set_boolean(file, "filters", "active_only", active_only);
+  g_key_file_set_boolean(file, "filters", "paused_only", paused_only);
+  g_key_file_set_boolean(file, "tasks", "paused_at_bottom", paused_at_bottom);
   g_key_file_set_boolean(file, "tasks", "inherit_color", inherit_color);
   g_autoptr(GError) error = NULL;
   if (!g_key_file_save_to_file(file, file_path, &error))
@@ -124,6 +130,30 @@ void errands_ui_state_set_active_only(gboolean value) {
   ensure_loaded();
   if (active_only == value) return;
   active_only = value;
+  schedule_save();
+}
+
+gboolean errands_ui_state_get_paused_only(void) {
+  ensure_loaded();
+  return paused_only;
+}
+
+void errands_ui_state_set_paused_only(gboolean value) {
+  ensure_loaded();
+  if (paused_only == value) return;
+  paused_only = value;
+  schedule_save();
+}
+
+gboolean errands_ui_state_get_paused_at_bottom(void) {
+  ensure_loaded();
+  return paused_at_bottom;
+}
+
+void errands_ui_state_set_paused_at_bottom(gboolean value) {
+  ensure_loaded();
+  if (paused_at_bottom == value) return;
+  paused_at_bottom = value;
   schedule_save();
 }
 

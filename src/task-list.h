@@ -45,6 +45,9 @@ struct _ErrandsTaskList {
   int completed_filter; // ErrandsStatusFilter
   int cancelled_filter; // ErrandsStatusFilter
   gboolean active_only;
+  gboolean paused_only; // Fork
+  GSimpleAction *active_only_action; // Fork: unchecked by "Show All"
+  GSimpleAction *paused_only_action; // Fork
   GSimpleAction *sort_by_action; // Fork: to switch the menu to "Manual" from code
 
   gchar *search_query;

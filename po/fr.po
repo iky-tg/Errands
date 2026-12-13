@@ -916,3 +916,34 @@ msgstr "Monter"
 
 msgid "Move Down"
 msgstr "Descendre"
+
+msgid "Paused Task"
+msgstr "Tâche en pause"
+
+msgid "Show Paused Tasks Only"
+msgstr "Afficher seulement les tâches en pause"
+
+msgid "Paused Tasks"
+msgstr "Tâches en pause"
+
+msgid "Position in the list"
+msgstr "Position dans la liste"
+
+msgid "After Active Tasks"
+msgstr "Après les actives"
+
+msgid "At the Bottom"
+msgstr "En bas"
+
+msgid "Active or Paused Tasks"
+msgstr "Tâches actives ou en pause"
+
+msgid "Show All"
+msgstr "Tout afficher"
+
+#, c-format
+msgid "Fork by iky_tg — version %s"
+msgstr "Fork d’iky_tg — version %s"
+
+msgid "Based on Errands by Vlad Krupinskii"
+msgstr "Basé sur Errands de Vlad Krupinskii"

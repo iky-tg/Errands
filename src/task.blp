@@ -195,6 +195,20 @@ template $ErrandsTask: Box {
           ]
         }
 
+        // Fork: mark the task as paused
+        ToggleButton paused_btn {
+          icon-name: "errands-pause-symbolic";
+          tooltip-text: _("Paused Task");
+          valign: center;
+          margin-end: 6;
+
+          styles [
+            "flat",
+            "circular",
+            "task-paused-btn",
+          ]
+        }
+
         Label counter {
           valign: center;
           margin-end: 12;

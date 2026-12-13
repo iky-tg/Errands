@@ -141,6 +141,22 @@ splitbutton > menubutton > button > arrow {
     opacity: 0.5;
 }
 
+/* Fork: paused tasks */
+
+.card.task-paused {
+    outline: 2px solid var(--warning-bg-color);
+    outline-offset: -2px;
+}
+
+.task-paused-btn:checked {
+    color: var(--warning-color);
+    background-color: alpha(var(--warning-bg-color), 0.15);
+}
+
+.task-paused-btn:not(:checked) {
+    opacity: 0.5;
+}
+
 /* Fork: drag and drop marks (place before / after a task) */
 
 .card.drop-before {

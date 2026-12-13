@@ -42,6 +42,7 @@ icalcomponent *errands_task_item_get_ical(ErrandsTaskItem *self);
 gboolean errands_task_item_get_completed(ErrandsTaskItem *self);
 gboolean errands_task_item_get_cancelled(ErrandsTaskItem *self);
 gboolean errands_task_item_get_active(ErrandsTaskItem *self); // Fork
+gboolean errands_task_item_get_paused(ErrandsTaskItem *self); // Fork
 // Fork: manual order among siblings (smaller = higher in the list)
 gint64 errands_task_item_get_manual_order(ErrandsTaskItem *self);
 gboolean errands_task_item_has_manual_order(ErrandsTaskItem *self); // Fork
@@ -78,6 +79,7 @@ void errands_task_item_set_title(ErrandsTaskItem *self, const char *title);
 void errands_task_item_set_completed(ErrandsTaskItem *self, gboolean completed);
 void errands_task_item_set_cancelled(ErrandsTaskItem *self, gboolean cancelled);
 void errands_task_item_set_active(ErrandsTaskItem *self, gboolean active); // Fork
+void errands_task_item_set_paused(ErrandsTaskItem *self, gboolean paused); // Fork
 void errands_task_item_set_priority(ErrandsTaskItem *self, guint priority);
 void errands_task_item_set_notes(ErrandsTaskItem *self, const char *notes);
 void errands_task_item_set_color(ErrandsTaskItem *self, const char *color);
