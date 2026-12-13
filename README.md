@@ -22,14 +22,19 @@
 
 ## What this fork adds
 
+Current version: **fork 1.1**, based on Errands **51.3.1**.
+
 - **Active tasks**: mark the tasks you are currently working on. They are highlighted, shown at the top of the list, and can be filtered with an "active only" filter.
-- **Manual order**: move tasks up and down with arrow buttons or by drag and drop.
+- **Paused tasks**: mark a task as paused (a task is either active or paused). Paused tasks are highlighted, can be filtered with a "paused only" filter, and go right after the active tasks or at the bottom of the list (setting). A "Show All" item clears both filters.
+- **Manual order**: move tasks up and down with arrow buttons or by drag and drop. Moving a task keeps the sort you chose (priority, dates...): your manual order decides between tasks that are equal for that sort.
+- **Smarter sorting**: the list sorts itself again when you change a task's priority or dates, and tasks without priority always go last.
 - **Expand / collapse all** sub-tasks, and the expanded / collapsed state is remembered when you switch lists or restart the app.
 - **Better completed / cancelled filters**: hide all of them, or only the main tasks (sub-tasks of an unfinished task stay visible).
 - **Sub-task colors**: option to apply a task's color to all its sub-tasks, and new sub-tasks inherit the color.
 - **System tray icon**, with an option to start Errands in the tray at login.
 - **Rename and copy buttons**: rename a task directly, or copy its title to the clipboard.
 - **Complete French translation**.
+- **Remembers more after a restart**: active / paused tasks, manual order, and the maximized window.
 - A crash fix and a fix for the Flatpak development build.
 
 ## Install this fork
