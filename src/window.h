@@ -37,3 +37,5 @@ struct _ErrandsWindow {
 
 ErrandsWindow *errands_window_new(GtkApplication *app);
 void errands_window_add_toast(const char *msg, int timeout);
+void errands_window_save_state(void); // Fork
+void errands_window_show(void);       // Fork

@@ -13,6 +13,8 @@
 #include "tray.h"
 #include "config.h"
 #include "state.h"
+#include "window.h"
+#include "settings.h"
 
 #include <gio/gio.h>
 #include <glib/gi18n.h>
@@ -120,12 +122,12 @@ static const char menu_xml[] =
 
 // Show the main window and bring it to the front
 static void show_window(void) {
-  if (!state.main_window) return;
-  gtk_window_present(GTK_WINDOW(state.main_window));
+  errands_window_show(); // Fork: restores the maximized state
 }
 
 // Quit later, so the D-Bus reply to the panel is sent first
 static gboolean quit_idle_cb(gpointer user_data) {
+  errands_window_save_state(); // Fork: keep the maximized state and pending settings
   g_application_quit(G_APPLICATION(state.app));
   return G_SOURCE_REMOVE;
 }

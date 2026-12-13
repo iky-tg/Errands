@@ -46,7 +46,29 @@ static void errands_window_init(ErrandsWindow *self) {
   g_message("Window: Created");
 }
 
+// Fork: remember the maximized state while the window is still shown
+static gboolean on_close_request_cb(ErrandsWindow *self) {
+  errands_window_save_state();
+  return FALSE; // Let the window close (or hide)
+}
+
 // ---------- PUBLIC FUNCTIONS ---------- //
+
+// Fork: show the window, maximized again if it was when it was closed
+// (a hidden window forgets its maximized state when shown again)
+void errands_window_show(void) {
+  if (!state.main_window) return;
+  if (errands_settings_get_maximized(state.settings)) gtk_window_maximize(GTK_WINDOW(state.main_window));
+  gtk_window_present(GTK_WINDOW(state.main_window));
+}
+
+// Fork: save the window state (maximized or not) and write the settings to disk.
+// Only reads the state of a visible window: a hidden one always reports "not maximized".
+void errands_window_save_state(void) {
+  if (state.main_window && gtk_widget_get_visible(GTK_WIDGET(state.main_window)))
+    errands_settings_set_maximized(state.settings, gtk_window_is_maximized(GTK_WINDOW(state.main_window)));
+  errands_settings_save_now(state.settings);
+}
 
 ErrandsWindow *errands_window_new(GtkApplication *app) {
   ErrandsWindow *self = g_object_new(
@@ -54,7 +76,9 @@ ErrandsWindow *errands_window_new(GtkApplication *app) {
       "default-height", errands_settings_get_window_height(state.settings), "maximized",
       errands_settings_get_maximized(state.settings), "hide-on-close", errands_settings_get_background(state.settings), NULL);
 
-  g_object_bind_property(state.settings, "maximized", self, "maximized", G_BINDING_DEFAULT | G_BINDING_BIDIRECTIONAL);
+  // Fork: "maximized" is no longer bound both ways: hiding the window reports it as not maximized,
+  // which was saved and lost the maximized state. It is saved on close / quit instead.
+  g_signal_connect(self, "close-request", G_CALLBACK(on_close_request_cb), NULL);
   g_object_bind_property(state.settings, "window-width", self, "default-width", G_BINDING_DEFAULT | G_BINDING_BIDIRECTIONAL);
   g_object_bind_property(state.settings, "window-height", self, "default-height", G_BINDING_DEFAULT | G_BINDING_BIDIRECTIONAL);
   g_object_bind_property(state.settings, "background", self, "hide-on-close", G_BINDING_DEFAULT);

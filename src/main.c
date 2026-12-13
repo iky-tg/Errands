@@ -70,7 +70,7 @@ static void startup(GApplication *app) {
 static void activate(GtkApplication *app) {
   // Fork: started with "--hidden" (autostart): keep the window hidden this first time, the tray icon shows it
   if (state.start_hidden) state.start_hidden = FALSE;
-  else gtk_window_present(GTK_WINDOW(state.main_window));
+  else errands_window_show(); // Fork: restores the maximized state
   errands_sidebar_select_last_opened_page();
 }
 
@@ -102,6 +102,7 @@ int main(int argc, char **argv) {
 
   // Cleanup
   errands_ui_state_flush(); // Fork: save expanded state and filters
+  if (state.settings) errands_settings_save_now(state.settings); // Fork: pending settings
   errands_sync_cleanup();
   errands_data_cleanup();
   errands_state_cleanup();

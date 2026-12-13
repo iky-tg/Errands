@@ -336,6 +336,14 @@ static void save(ErrandsSettings *self) {
   self->save_timeout_id = g_timeout_add(500, save_timeout_cb, self);
 }
 
+// Fork: write pending changes to disk now (called when the app quits,
+// the 500 ms timer would never fire after that)
+void errands_settings_save_now(ErrandsSettings *self) {
+  if (!self->save_timeout_id) return;
+  g_source_remove(self->save_timeout_id);
+  save_timeout_cb(self);
+}
+
 static void load_user(ErrandsSettings *self) {
   g_message("Settings: Loading user configuration '%s'", self->settings_path);
   g_autoptr(GKeyFile) file = g_key_file_new();

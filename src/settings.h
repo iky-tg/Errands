@@ -33,6 +33,7 @@ ErrandsSettings *errands_settings_new();
 
 void errands_settings_add_tag(ErrandsSettings *self, const gchar *tag);
 void errands_settings_remove_tag(ErrandsSettings *self, const gchar *tag);
+void errands_settings_save_now(ErrandsSettings *self); // Fork
 
 // --- GETTERS --- //
 

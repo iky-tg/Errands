@@ -660,6 +660,10 @@ ErrandsTaskItem *errands_task_item_new(icalcomponent *ical, ErrandsTaskListItem 
   self->notes = g_strdup(errands_data_get_notes(ical));
   self->completed = errands_data_is_completed(ical);
   self->cancelled = errands_data_get_cancelled(ical);
+  // Fork: also read the "active" flag and the manual order when the task is loaded,
+  // otherwise they are lost each time the app is restarted
+  self->active = !self->completed && !self->cancelled && errands_data_get_active(ical);
+  self->has_manual_order = errands_data_get_sort_order(ical, &self->manual_order);
   self->priority = errands_data_get_priority(ical);
   self->dtstart = errands_data_get_start(ical);
   self->dtend = errands_data_get_due(ical);
