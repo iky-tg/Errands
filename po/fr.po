@@ -947,3 +947,30 @@ msgstr "Fork d’iky_tg — version %s"
 
 msgid "Based on Errands by Vlad Krupinskii"
 msgstr "Basé sur Errands de Vlad Krupinskii"
+
+msgid "Planning"
+msgstr "Planning"
+
+msgid "Planning of Scheduled Tasks"
+msgstr "Planning des tâches planifiées"
+
+msgid "Previous"
+msgstr "Précédent"
+
+msgid "Next"
+msgstr "Suivant"
+
+msgid "Week"
+msgstr "Semaine"
+
+msgid "Month"
+msgstr "Mois"
+
+msgid "All Lists"
+msgstr "Toutes les listes"
+
+msgid "Drag to change the start date"
+msgstr "Glisser pour changer la date de début"
+
+msgid "Drag to change the due date"
+msgstr "Glisser pour changer la date d’échéance"
