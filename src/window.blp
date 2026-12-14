@@ -46,7 +46,20 @@ template $ErrandsWindow: Adw.ApplicationWindow {
         width-request: 360;
         title: _("Content");
 
-        child: $ErrandsTaskList task_list {};
+        // Fork: the content is either the task list or the planning view
+        child: Stack content_stack {
+          transition-type: crossfade;
+
+          StackPage {
+            name: "tasks";
+            child: $ErrandsTaskList task_list {};
+          }
+
+          StackPage {
+            name: "planning";
+            child: $ErrandsPlanning planning {};
+          }
+        };
       };
     }
   }

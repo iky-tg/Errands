@@ -163,6 +163,13 @@ template $ErrandsSidebar: Adw.Bin {
                 ]
               };
             }
+
+            // Fork: planning view (weekly / monthly calendar of scheduled tasks)
+            Adw.SidebarItem {
+              title: _("Planning");
+              tooltip: _("Planning of Scheduled Tasks");
+              icon-name: "errands-planning-symbolic";
+            }
           }
 
           Adw.SidebarSection task_lists_section {

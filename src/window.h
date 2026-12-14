@@ -4,6 +4,7 @@
 #pragma once
 
 #include "date-chooser.h"
+#include "planning.h" // Fork
 #include "sidebar.h"
 #include "task-item.h"
 #include "task-list.h"
@@ -33,6 +34,8 @@ struct _ErrandsWindow {
   AdwToastOverlay *toast_overlay;
   ErrandsSidebar *sidebar;
   AdwNavigationSplitView *split_view;
+  GtkStack *content_stack;  // Fork
+  ErrandsPlanning *planning; // Fork
 };
 
 ErrandsWindow *errands_window_new(GtkApplication *app);

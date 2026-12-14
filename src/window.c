@@ -26,11 +26,14 @@ static void errands_window_class_init(ErrandsWindowClass *class) {
   G_OBJECT_CLASS(class)->finalize = finalize;
   g_type_ensure(ERRANDS_TYPE_SIDEBAR);
   g_type_ensure(ERRANDS_TYPE_TASK_LIST);
+  g_type_ensure(ERRANDS_TYPE_PLANNING); // Fork
   gtk_widget_class_set_template_from_resource(GTK_WIDGET_CLASS(class), RESOURCE_PATH "/ui/window.ui");
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsWindow, toast_overlay);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsWindow, split_view);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsWindow, sidebar);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsWindow, task_list);
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsWindow, content_stack); // Fork
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsWindow, planning);      // Fork
 }
 
 static void errands_window_init(ErrandsWindow *self) {
@@ -41,6 +44,9 @@ static void errands_window_init(ErrandsWindow *self) {
   g_object_set(style_manager, "color-scheme", errands_settings_get_theme(state.settings), NULL);
   g_object_bind_property(state.settings, "theme", style_manager, "color-scheme", G_BINDING_DEFAULT);
   g_object_bind_property(self->split_view, "collapsed", self->task_list->sidebar_btn, "active",
+                         G_BINDING_SYNC_CREATE | G_BINDING_BIDIRECTIONAL | G_BINDING_INVERT_BOOLEAN);
+  // Fork: same sidebar button on the planning page
+  g_object_bind_property(self->split_view, "collapsed", self->planning->sidebar_btn, "active",
                          G_BINDING_SYNC_CREATE | G_BINDING_BIDIRECTIONAL | G_BINDING_INVERT_BOOLEAN);
 
   g_message("Window: Created");

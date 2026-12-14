@@ -15,9 +15,14 @@
 #include "task-list.h"
 #include "utils.h"
 #include "window.h"
+#include "planning.h" // Fork
 
 #include <adwaita.h>
 #include <gdk/gdk.h>
+
+// Fork: positions of the fixed items at the top of the sidebar
+#define SIDEBAR_PLANNING_INDEX 2
+#define SIDEBAR_FIRST_LIST_INDEX 3
 #include <gio/gio.h>
 #include <glib-object.h>
 #include <glib.h>
@@ -166,7 +171,7 @@ void errands_sidebar_select_last_opened_page(void) {
       break;
     }
   }
-  idx = idx == -1 ? 0 : idx + 2;
+  idx = idx == -1 ? 0 : idx + SIDEBAR_FIRST_LIST_INDEX; // Fork: lists start after All, Today and Planning
   adw_sidebar_set_selected(ADW_SIDEBAR(self->sidebar), idx);
   g_signal_emit_by_name(self->sidebar, "activated", idx, NULL);
 }
@@ -269,8 +274,11 @@ static void on_switch_list_next_action_cb(GSimpleAction *action, GVariant *param
 
 static void on_sidebar_activated_cb(AdwSidebar *self, guint index, gpointer user_data) {
   ErrandsTaskList *task_list = state.main_window->task_list;
+  // Fork: show the planning page or the task list page
+  gtk_stack_set_visible_child_name(state.main_window->content_stack, index == SIDEBAR_PLANNING_INDEX ? "planning" : "tasks");
   if (index == 0) errands_task_list_show_all_tasks(task_list);
   else if (index == 1) errands_task_list_show_today_tasks(task_list);
+  else if (index == SIDEBAR_PLANNING_INDEX) errands_planning_show(state.main_window->planning);
   else {
     AdwSidebarItem *item = adw_sidebar_get_item(self, index);
     if (item) {
@@ -312,6 +320,7 @@ static void on_create_btn_clicked_cb(ErrandsSidebar *self, GtkButton *btn) {
 static gboolean on_drop_cb(AdwSidebar *self, guint index, const GValue *value, GdkDragAction preferred_action,
                            gpointer user_data) {
   if (!G_VALUE_HOLDS(value, ERRANDS_TYPE_TASK_ITEM) || index < 1) return FALSE;
+  if (index == SIDEBAR_PLANNING_INDEX) return FALSE; // Fork: no drop on the planning item
   ErrandsTaskItem *task = g_value_get_object(value);
   // Set task due date as today
   if (index == 1) {
@@ -322,7 +331,7 @@ static gboolean on_drop_cb(AdwSidebar *self, guint index, const GValue *value, G
     return TRUE;
   }
   ErrandsTaskListItem *drop_list = errands_task_item_get_list(task);
-  g_autoptr(ErrandsTaskListItem) list = g_list_model_get_item(G_LIST_MODEL(task_lists_model), index - 2);
+  g_autoptr(ErrandsTaskListItem) list = g_list_model_get_item(G_LIST_MODEL(task_lists_model), index - SIDEBAR_FIRST_LIST_INDEX);
   if (drop_list == list) return FALSE;
   return errands_task_item_move(task, NULL, list);
 }

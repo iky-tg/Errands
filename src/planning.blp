@@ -1,0 +1,38 @@
+// Fork: planning view (weekly / monthly calendar of scheduled tasks)
+// SPDX-License-Identifier: Zlib
+using Gtk 4.0;
+using Adw 1;
+
+template $ErrandsPlanning: Adw.BreakpointBin {
+  width-request: 360;
+  height-request: 200;
+
+  Adw.Breakpoint {
+    condition ("max-width: 610")
+
+    setters {
+      sidebar_btn.visible: false;
+    }
+  }
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      title-widget: Adw.WindowTitle {
+        title: _("Planning");
+      };
+
+      [start]
+      ToggleButton sidebar_btn {
+        icon-name: "errands-sidebar-left-symbolic";
+        tooltip-text: _("Toggle Sidebar (Ctrl+B)");
+      }
+    }
+
+    content: Adw.StatusPage {
+      icon-name: "errands-planning-symbolic";
+      title: _("Planning");
+      description: _("Under construction");
+    };
+  };
+}
