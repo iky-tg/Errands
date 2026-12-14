@@ -28,6 +28,8 @@ struct _ErrandsPlanning {
   GPtrArray *list_uids; // Dropdown entries: NULL for "All Lists", then one uid per list
   gboolean updating_dropdown;
   GtkCssProvider *css_provider; // Colors of the task lists
+  guint32 drag_day;             // Day of the bar where the dragged task was grabbed
+  GtkWidget *hover_day;         // Day highlighted while dragging over it
 };
 
 // Refresh and show the planning (called when the sidebar item is activated)

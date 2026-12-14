@@ -219,3 +219,7 @@ splitbutton > menubutton > button > arrow {
 .planning-subtask {
     font-style: italic;
 }
+
+.planning-drop-day {
+    background-color: alpha(var(--accent-bg-color), 0.25);
+}

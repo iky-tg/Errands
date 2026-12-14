@@ -34,6 +34,8 @@ struct _ErrandsSettings {
   gint window_width;
   gint window_height;
   gchar *last_list_uid;
+  gchar *planning_list_uid; // Fork: list chosen in the planning ("" = all lists)
+  gboolean planning_week;   // Fork: planning shows a week (TRUE) or a month (FALSE)
   gchar *sync_url;
   gchar *sync_username;
   gchar *sync_password;
@@ -60,6 +62,8 @@ enum {
   PROP_WINDOW_HEIGHT,
 
   PROP_LAST_LIST_UID,
+  PROP_PLANNING_LIST_UID, // Fork
+  PROP_PLANNING_WEEK,     // Fork
   PROP_SYNC_URL,
   PROP_SYNC_USERNAME,
   PROP_SYNC_PASSWORD,
@@ -89,6 +93,8 @@ static void get_property(GObject *object, guint prop_id, GValue *value, GParamSp
   case PROP_WINDOW_HEIGHT: g_value_set_int(value, self->window_height); break;
 
   case PROP_LAST_LIST_UID: g_value_set_string(value, self->last_list_uid); break;
+  case PROP_PLANNING_LIST_UID: g_value_set_string(value, self->planning_list_uid); break; // Fork
+  case PROP_PLANNING_WEEK: g_value_set_boolean(value, self->planning_week); break;          // Fork
   case PROP_SYNC_URL: g_value_set_string(value, self->sync_url); break;
   case PROP_SYNC_USERNAME: g_value_set_string(value, self->sync_username); break;
   case PROP_SYNC_PASSWORD: g_value_set_string(value, self->sync_password); break;
@@ -184,6 +190,20 @@ static void set_property(GObject *object, guint prop_id, const GValue *value, GP
     errands_util_replace_string(&self->last_list_uid, last_list_uid ? last_list_uid : "");
     changed = TRUE;
   } break;
+  // Fork
+  case PROP_PLANNING_LIST_UID: {
+    const char *uid = g_value_get_string(value);
+    if (g_strcmp0(uid, self->planning_list_uid) == 0) break;
+    errands_util_replace_string(&self->planning_list_uid, uid ? uid : "");
+    changed = TRUE;
+  } break;
+  // Fork
+  case PROP_PLANNING_WEEK: {
+    gboolean new_value = g_value_get_boolean(value);
+    if (new_value == self->planning_week) break;
+    self->planning_week = new_value;
+    changed = TRUE;
+  } break;
   case PROP_SYNC_URL: {
     const char *sync_url = g_value_get_string(value);
     if (g_strcmp0(sync_url, self->sync_url) == 0) break;
@@ -218,6 +238,7 @@ static void finalize(GObject *gobject) {
   ErrandsSettings *self = ERRANDS_SETTINGS(gobject);
   save(self);
   g_clear_pointer(&self->last_list_uid, g_free);
+  g_clear_pointer(&self->planning_list_uid, g_free); // Fork
   g_clear_pointer(&self->sync_url, g_free);
   g_clear_pointer(&self->sync_username, g_free);
   g_clear_pointer(&self->settings_path, g_free);
@@ -255,6 +276,10 @@ static void errands_settings_class_init(ErrandsSettingsClass *class) {
   obj_properties[PROP_WINDOW_HEIGHT] =
       g_param_spec_int("window-height", "Window Height", "Window Height", 0, G_MAXINT, 600, G_PARAM_READWRITE);
 
+  obj_properties[PROP_PLANNING_WEEK] = // Fork
+      g_param_spec_boolean("planning-week", "Planning Week", "Planning shows a week", FALSE, G_PARAM_READWRITE);
+  obj_properties[PROP_PLANNING_LIST_UID] = // Fork
+      g_param_spec_string("planning-list-uid", "Planning List UID", "Planning List UID", "", G_PARAM_READWRITE);
   obj_properties[PROP_LAST_LIST_UID] =
       g_param_spec_string("last-list-uid", "Last List UID", "Last List UID", "", G_PARAM_READWRITE);
   obj_properties[PROP_SYNC_URL] = g_param_spec_string("sync-url", "Sync URL", "Sync URL", "", G_PARAM_READWRITE);
@@ -285,6 +310,7 @@ static void errands_settings_init(ErrandsSettings *self) {
   self->window_width = 1000;
   self->window_height = 700;
   self->last_list_uid = g_strdup("");
+  self->planning_list_uid = g_strdup(""); // Fork
   self->sync_url = g_strdup("");
   self->sync_username = g_strdup("");
   self->sync_password = secret_password_lookup_sync(&SECRET_SCHEMA, NULL, NULL, "account", "CalDAV", NULL);
@@ -316,6 +342,8 @@ static gboolean save_timeout_cb(gpointer user_data) {
   g_key_file_set_boolean(file, "task_list", "show_cancelled", self->show_cancelled);
   g_key_file_set_boolean(file, "task_list", "show_completed", self->show_completed);
   g_key_file_set_string(file, "task_list", "last_list_uid", self->last_list_uid);
+  g_key_file_set_boolean(file, "planning", "week", self->planning_week); // Fork
+  g_key_file_set_string(file, "planning", "list_uid", self->planning_list_uid ? self->planning_list_uid : ""); // Fork
   g_key_file_set_string_list(file, "task_list", "tags", (const gchar *const *)self->tags,
                              self->tags ? g_strv_length(self->tags) : 0);
   g_key_file_set_boolean(file, "sync", "enabled", self->sync_enabled);
@@ -367,6 +395,11 @@ static void load_user(ErrandsSettings *self) {
   self->window_height = g_key_file_get_integer(file, "window", "height", NULL);
 
   self->last_list_uid = g_key_file_get_string(file, "task_list", "last_list_uid", NULL);
+  // Fork: missing in settings saved before the planning existed
+  g_free(self->planning_list_uid);
+  self->planning_list_uid = g_key_file_get_string(file, "planning", "list_uid", NULL);
+  if (!self->planning_list_uid) self->planning_list_uid = g_strdup("");
+  self->planning_week = g_key_file_get_boolean(file, "planning", "week", NULL); // FALSE (month) if missing
   self->sync_url = g_key_file_get_string(file, "sync", "url", NULL);
   self->sync_username = g_key_file_get_string(file, "sync", "username", NULL);
   self->sync_password = secret_password_lookup_sync(&SECRET_SCHEMA, NULL, NULL, "account", "CalDAV", NULL);
@@ -422,6 +455,8 @@ gint errands_settings_get_window_width(ErrandsSettings *self) { return self->win
 gint errands_settings_get_window_height(ErrandsSettings *self) { return self->window_height; }
 
 const gchar *errands_settings_get_last_list_uid(ErrandsSettings *self) { return self->last_list_uid; }
+const gchar *errands_settings_get_planning_list_uid(ErrandsSettings *self) { return self->planning_list_uid; } // Fork
+gboolean errands_settings_get_planning_week(ErrandsSettings *self) { return self->planning_week; }            // Fork
 const gchar *errands_settings_get_sync_url(ErrandsSettings *self) { return self->sync_url; }
 const gchar *errands_settings_get_sync_username(ErrandsSettings *self) { return self->sync_username; }
 const gchar *errands_settings_get_sync_password(ErrandsSettings *self) { return self->sync_password; }
@@ -462,6 +497,11 @@ void errands_settings_set_window_height(ErrandsSettings *self, gint window_heigh
   g_object_set(self, "window-height", window_height, NULL);
 }
 
+// Fork
+void errands_settings_set_planning_week(ErrandsSettings *self, gboolean week) { g_object_set(self, "planning-week", week, NULL); }
+void errands_settings_set_planning_list_uid(ErrandsSettings *self, const gchar *uid) {
+  g_object_set(self, "planning-list-uid", uid, NULL);
+}
 void errands_settings_set_last_list_uid(ErrandsSettings *self, const gchar *last_list_uid) {
   g_object_set(self, "last-list-uid", last_list_uid, NULL);
 }

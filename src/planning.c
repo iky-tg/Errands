@@ -4,6 +4,8 @@
 #include "planning.h"
 #include "config.h"
 #include "data.h"
+#include "settings.h"
+#include "state.h"
 #include "task-item.h"
 #include "task-list-item.h"
 
@@ -26,6 +28,12 @@ static void on_view_toggled_cb(ErrandsPlanning *self, GtkToggleButton *btn);
 static void on_list_selected_cb(ErrandsPlanning *self);
 static void on_properties_toggled_cb(ErrandsPlanning *self);
 static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self);
+static GdkContentProvider *on_drag_prepare_cb(GtkDragSource *source, double x, double y, ErrandsPlanning *self);
+static void on_drag_begin_cb(GtkDragSource *source, GdkDrag *drag, ErrandsPlanning *self);
+static void on_drag_end_cb(GtkDragSource *source, GdkDrag *drag, gboolean delete_data, ErrandsPlanning *self);
+static GdkDragAction on_drop_motion_cb(GtkDropTarget *target, double x, double y, ErrandsPlanning *self);
+static void on_drop_leave_cb(GtkDropTarget *target, ErrandsPlanning *self);
+static gboolean on_drop_cb(GtkDropTarget *target, const GValue *value, double x, double y, ErrandsPlanning *self);
 
 // ---------- WIDGET TEMPLATE ---------- //
 
@@ -178,10 +186,9 @@ static void update_colors(ErrandsPlanning *self, GHashTable *task_colors) {
 
 // Fill the dropdown with "All Lists" and the task lists, keeping the current choice
 static void update_dropdown(ErrandsPlanning *self) {
-  g_autofree char *current = NULL;
-  guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(self->list_dropdown));
-  if (selected != GTK_INVALID_LIST_POSITION && selected < self->list_uids->len)
-    current = g_strdup(g_ptr_array_index(self->list_uids, selected));
+  // The list chosen last time (also after a restart), "" for all lists
+  g_autofree char *current = g_strdup(errands_settings_get_planning_list_uid(state.settings));
+  if (current && !*current) g_clear_pointer(&current, g_free);
 
   g_ptr_array_set_size(self->list_uids, 0);
   GtkStringList *names = gtk_string_list_new(NULL);
@@ -250,6 +257,15 @@ static GtkWidget *create_task_bar(ErrandsPlanning *self, PlanningEntry *e, gbool
   // Click: open the task properties
   g_object_set_data_full(G_OBJECT(bar), "item", g_object_ref(e->item), g_object_unref);
   g_signal_connect(bar, "clicked", G_CALLBACK(on_bar_clicked_cb), self);
+
+  // Drag: move the task to other days
+  GtkDragSource *drag = gtk_drag_source_new();
+  gtk_drag_source_set_actions(drag, GDK_ACTION_MOVE);
+  gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(drag), GTK_PHASE_CAPTURE);
+  g_signal_connect(drag, "prepare", G_CALLBACK(on_drag_prepare_cb), self);
+  g_signal_connect(drag, "drag-begin", G_CALLBACK(on_drag_begin_cb), self);
+  g_signal_connect(drag, "drag-end", G_CALLBACK(on_drag_end_cb), self);
+  gtk_widget_add_controller(bar, GTK_EVENT_CONTROLLER(drag));
   return bar;
 }
 
@@ -263,6 +279,14 @@ static GtkWidget *create_week(ErrandsPlanning *self, guint32 week_start, guint m
   gtk_widget_add_css_class(grid, "planning-week");
   gtk_widget_set_size_request(grid, -1, self->month_view ? 120 : 400);
   gtk_widget_set_vexpand(grid, TRUE);
+  g_object_set_data(G_OBJECT(grid), "week-start", GUINT_TO_POINTER(week_start));
+
+  // Drop: a task dragged here moves to the day under the pointer
+  GtkDropTarget *drop = gtk_drop_target_new(ERRANDS_TYPE_TASK_ITEM, GDK_ACTION_MOVE);
+  g_signal_connect(drop, "motion", G_CALLBACK(on_drop_motion_cb), self);
+  g_signal_connect(drop, "leave", G_CALLBACK(on_drop_leave_cb), self);
+  g_signal_connect(drop, "drop", G_CALLBACK(on_drop_cb), self);
+  gtk_widget_add_controller(grid, GTK_EVENT_CONTROLLER(drop));
 
   // Give each task of this week a row ("lane") where it doesn't overlap another task
   GArray *lane_ends = g_array_new(FALSE, TRUE, sizeof(guint32)); // Last day used in each lane
@@ -291,6 +315,9 @@ static GtkWidget *create_week(ErrandsPlanning *self, guint32 week_start, guint m
     if (self->month_view && g_date_get_month(&d) != month) gtk_widget_add_css_class(bg, "planning-other-month");
     if (g_date_get_weekday(&d) >= G_DATE_SATURDAY) gtk_widget_add_css_class(bg, "planning-weekend");
     gtk_grid_attach(GTK_GRID(grid), bg, col, 0, 1, n_lanes + 2);
+    char key[8];
+    g_snprintf(key, sizeof(key), "day%d", col);
+    g_object_set_data(G_OBJECT(grid), key, bg);
 
     // Day number
     char buf[8];
@@ -366,6 +393,7 @@ void errands_planning_refresh(ErrandsPlanning *self) {
   g_array_sort(entries, compare_entries);
 
   // Rebuild the weeks
+  self->hover_day = NULL;
   GtkWidget *child;
   while ((child = gtk_widget_get_first_child(self->weeks_box))) gtk_box_remove(GTK_BOX(self->weeks_box), child);
   GDate t;
@@ -383,6 +411,9 @@ void errands_planning_refresh(ErrandsPlanning *self) {
 
 void errands_planning_show(ErrandsPlanning *self) {
   g_message("Planning: Show");
+  // Week or month, as chosen last time (also after a restart)
+  self->month_view = !errands_settings_get_planning_week(state.settings);
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(self->month_view ? self->month_btn : self->week_btn), TRUE);
   update_dropdown(self);
   errands_planning_refresh(self);
 }
@@ -412,13 +443,109 @@ static void on_today_clicked_cb(ErrandsPlanning *self) {
 
 static void on_view_toggled_cb(ErrandsPlanning *self, GtkToggleButton *btn) {
   if (!gtk_toggle_button_get_active(btn)) return; // Only react to the button that becomes active
-  self->month_view = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(self->month_btn));
+  gboolean month_view = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(self->month_btn));
+  if (month_view == self->month_view) return;
+  self->month_view = month_view;
+  if (state.settings) errands_settings_set_planning_week(state.settings, !month_view); // Remember the choice
   if (gtk_widget_get_mapped(GTK_WIDGET(self))) errands_planning_refresh(self);
 }
 
 static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self) {
   ErrandsTaskItem *item = g_object_get_data(G_OBJECT(bar), "item");
   if (item) errands_task_properties_show_properties(self->properties, item);
+}
+
+// Column (0 = Monday) under the x position of a week grid
+static int column_at(GtkWidget *grid, double x) {
+  int width = gtk_widget_get_width(grid);
+  if (width <= 0) return 0;
+  return CLAMP((int)(x * 7 / width), 0, 6);
+}
+
+static GdkContentProvider *on_drag_prepare_cb(GtkDragSource *source, double x, double y, ErrandsPlanning *self) {
+  GtkWidget *bar = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
+  GtkWidget *grid = gtk_widget_get_parent(bar);
+  ErrandsTaskItem *item = g_object_get_data(G_OBJECT(bar), "item");
+  if (!item || !grid) return NULL;
+  // Remember which day of the bar was grabbed, so the task keeps its place under the pointer
+  graphene_point_t p;
+  if (!gtk_widget_compute_point(bar, grid, &GRAPHENE_POINT_INIT(x, y), &p)) return NULL;
+  self->drag_day = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(grid), "week-start")) + column_at(grid, p.x);
+  GValue value = G_VALUE_INIT;
+  g_value_init(&value, ERRANDS_TYPE_TASK_ITEM);
+  g_value_set_object(&value, item);
+  GdkContentProvider *provider = gdk_content_provider_new_for_value(&value);
+  g_value_unset(&value);
+  return provider;
+}
+
+static void set_hover_day(ErrandsPlanning *self, GtkWidget *day) {
+  if (self->hover_day == day) return;
+  if (self->hover_day) gtk_widget_remove_css_class(self->hover_day, "planning-drop-day");
+  self->hover_day = day;
+  if (day) gtk_widget_add_css_class(day, "planning-drop-day");
+}
+
+static void on_drag_begin_cb(GtkDragSource *source, GdkDrag *drag, ErrandsPlanning *self) {
+  GtkWidget *bar = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
+  g_autoptr(GdkPaintable) icon = gtk_widget_paintable_new(bar);
+  gtk_drag_source_set_icon(source, icon, 10, 10);
+}
+
+// Drag finished (dropped or cancelled): forget the grabbed day
+static void on_drag_end_cb(GtkDragSource *source, GdkDrag *drag, gboolean delete_data, ErrandsPlanning *self) {
+  self->drag_day = 0;
+  set_hover_day(self, NULL);
+}
+
+
+static GdkDragAction on_drop_motion_cb(GtkDropTarget *target, double x, double y, ErrandsPlanning *self) {
+  GtkWidget *grid = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
+  char key[8];
+  g_snprintf(key, sizeof(key), "day%d", column_at(grid, x));
+  set_hover_day(self, g_object_get_data(G_OBJECT(grid), key));
+  return GDK_ACTION_MOVE;
+}
+
+static void on_drop_leave_cb(GtkDropTarget *target, ErrandsPlanning *self) { set_hover_day(self, NULL); }
+
+static gboolean refresh_idle_cb(gpointer data) {
+  errands_planning_refresh(ERRANDS_PLANNING(data));
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean on_drop_cb(GtkDropTarget *target, const GValue *value, double x, double y, ErrandsPlanning *self) {
+  set_hover_day(self, NULL);
+  if (!G_VALUE_HOLDS(value, ERRANDS_TYPE_TASK_ITEM)) return FALSE;
+  ErrandsTaskItem *item = g_value_get_object(value);
+  GtkWidget *grid = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
+  guint32 day = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(grid), "week-start")) + column_at(grid, x);
+  // A task dragged from the task list has no grab day: its first day goes under the pointer
+  if (!self->drag_day) {
+    guint32 first = ical_to_julian(errands_task_item_get_dtstart(item));
+    if (!first) first = ical_to_julian(errands_task_item_get_dtend(item));
+    if (!first) return FALSE;
+    self->drag_day = first;
+  }
+  int delta = (int)day - (int)self->drag_day;
+  self->drag_day = 0;
+  if (delta == 0) return FALSE;
+  g_message("Planning: Move task '%s' by %d days", errands_task_item_get_uid(item), delta);
+
+  // Shift start and due by the same number of days (keeps the time and the length of the task)
+  icaltimetype start = errands_task_item_get_dtstart(item);
+  icaltimetype due = errands_task_item_get_dtend(item);
+  if (!icaltime_is_null_time(start)) {
+    icaltime_adjust(&start, delta, 0, 0, 0);
+    errands_task_item_set_dtstart(item, &start);
+  }
+  if (!icaltime_is_null_time(due)) {
+    icaltime_adjust(&due, delta, 0, 0, 0);
+    errands_task_item_set_dtend(item, &due);
+  }
+  // Redraw after the drop is finished (the grid under the pointer is rebuilt)
+  g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, refresh_idle_cb, g_object_ref(self), g_object_unref);
+  return TRUE;
 }
 
 // The properties panel was closed: save the changes and redraw (dates or color may have changed)
@@ -430,5 +557,9 @@ static void on_properties_toggled_cb(ErrandsPlanning *self) {
 
 static void on_list_selected_cb(ErrandsPlanning *self) {
   if (self->updating_dropdown) return;
+  // Remember the choice
+  guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(self->list_dropdown));
+  const char *uid = selected < self->list_uids->len ? g_ptr_array_index(self->list_uids, selected) : NULL;
+  errands_settings_set_planning_list_uid(state.settings, uid ? uid : "");
   errands_planning_refresh(self);
 }
