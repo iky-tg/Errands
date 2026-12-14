@@ -49,6 +49,9 @@ template $ErrandsWindow: Adw.ApplicationWindow {
         // Fork: the content is either the task list or the planning view
         child: Stack content_stack {
           transition-type: crossfade;
+          // Only measure the visible page
+          hhomogeneous: false;
+          vhomogeneous: false;
 
           StackPage {
             name: "tasks";

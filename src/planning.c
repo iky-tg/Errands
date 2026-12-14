@@ -24,6 +24,8 @@ static void on_next_clicked_cb(ErrandsPlanning *self);
 static void on_today_clicked_cb(ErrandsPlanning *self);
 static void on_view_toggled_cb(ErrandsPlanning *self, GtkToggleButton *btn);
 static void on_list_selected_cb(ErrandsPlanning *self);
+static void on_properties_toggled_cb(ErrandsPlanning *self);
+static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self);
 
 // ---------- WIDGET TEMPLATE ---------- //
 
@@ -43,6 +45,7 @@ static void dispose(GObject *gobject) {
 static void errands_planning_class_init(ErrandsPlanningClass *class) {
   G_OBJECT_CLASS(class)->dispose = dispose;
   GtkWidgetClass *wc = GTK_WIDGET_CLASS(class);
+  g_type_ensure(ERRANDS_TYPE_TASK_PROPERTIES);
   gtk_widget_class_set_template_from_resource(wc, RESOURCE_PATH "/ui/planning.ui");
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, sidebar_btn);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, title);
@@ -51,11 +54,14 @@ static void errands_planning_class_init(ErrandsPlanningClass *class) {
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, month_btn);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, weekdays_box);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, weeks_box);
+  gtk_widget_class_bind_template_child(wc, ErrandsPlanning, overlay_split_view);
+  gtk_widget_class_bind_template_child(wc, ErrandsPlanning, properties);
   gtk_widget_class_bind_template_callback(wc, on_prev_clicked_cb);
   gtk_widget_class_bind_template_callback(wc, on_next_clicked_cb);
   gtk_widget_class_bind_template_callback(wc, on_today_clicked_cb);
   gtk_widget_class_bind_template_callback(wc, on_view_toggled_cb);
   gtk_widget_class_bind_template_callback(wc, on_list_selected_cb);
+  gtk_widget_class_bind_template_callback(wc, on_properties_toggled_cb);
 }
 
 static void errands_planning_init(ErrandsPlanning *self) {
@@ -206,7 +212,8 @@ static char *format_date(guint32 julian, const char *format) {
   return g_strdup(buf);
 }
 
-static GtkWidget *create_task_bar(PlanningEntry *e, gboolean cut_left, gboolean cut_right, GHashTable *task_colors) {
+static GtkWidget *create_task_bar(ErrandsPlanning *self, PlanningEntry *e, gboolean cut_left, gboolean cut_right,
+                                  GHashTable *task_colors) {
   const char *title = errands_task_item_get_title(e->item);
   GtkWidget *label = gtk_label_new(title);
   gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
@@ -239,6 +246,10 @@ static GtkWidget *create_task_bar(PlanningEntry *e, gboolean cut_left, gboolean 
       e->start == e->end ? g_strdup_printf("%s\n%s\n%s", title, start, list && list->title ? list->title : "")
                          : g_strdup_printf("%s\n%s → %s\n%s", title, start, end, list && list->title ? list->title : "");
   gtk_widget_set_tooltip_text(bar, tooltip);
+
+  // Click: open the task properties
+  g_object_set_data_full(G_OBJECT(bar), "item", g_object_ref(e->item), g_object_unref);
+  g_signal_connect(bar, "clicked", G_CALLBACK(on_bar_clicked_cb), self);
   return bar;
 }
 
@@ -298,7 +309,7 @@ static GtkWidget *create_week(ErrandsPlanning *self, guint32 week_start, guint m
     PlanningEntry *e = &g_array_index(entries, PlanningEntry, i);
     if (e->lane < 0) continue;
     guint32 from = MAX(e->start, week_start), to = MIN(e->end, week_end);
-    GtkWidget *bar = create_task_bar(e, e->start < week_start, e->end > week_end, task_colors);
+    GtkWidget *bar = create_task_bar(self, e, e->start < week_start, e->end > week_end, task_colors);
     gtk_grid_attach(GTK_GRID(grid), bar, from - week_start, e->lane + 1, to - from + 1, 1);
   }
 
@@ -403,6 +414,18 @@ static void on_view_toggled_cb(ErrandsPlanning *self, GtkToggleButton *btn) {
   if (!gtk_toggle_button_get_active(btn)) return; // Only react to the button that becomes active
   self->month_view = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(self->month_btn));
   if (gtk_widget_get_mapped(GTK_WIDGET(self))) errands_planning_refresh(self);
+}
+
+static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self) {
+  ErrandsTaskItem *item = g_object_get_data(G_OBJECT(bar), "item");
+  if (item) errands_task_properties_show_properties(self->properties, item);
+}
+
+// The properties panel was closed: save the changes and redraw (dates or color may have changed)
+static void on_properties_toggled_cb(ErrandsPlanning *self) {
+  if (adw_overlay_split_view_get_show_sidebar(self->overlay_split_view)) return;
+  errands_task_properties_close(self->properties);
+  errands_planning_refresh(self);
 }
 
 static void on_list_selected_cb(ErrandsPlanning *self) {

@@ -182,7 +182,9 @@ static inline void reload_tags(ErrandsTaskProperties *self) {
 }
 
 static inline void set_item(ErrandsTaskProperties *self, ErrandsTaskItem *item) {
-  adw_overlay_split_view_set_show_sidebar(state.main_window->task_list->overlay_split_view, true);
+  // Fork: open the side panel that holds these properties (task list or planning)
+  GtkWidget *split_view = gtk_widget_get_ancestor(GTK_WIDGET(self), ADW_TYPE_OVERLAY_SPLIT_VIEW);
+  if (split_view) adw_overlay_split_view_set_show_sidebar(ADW_OVERLAY_SPLIT_VIEW(split_view), true);
 
   self->item = item;
 

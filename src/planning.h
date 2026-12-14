@@ -4,6 +4,9 @@
 #pragma once
 
 #include <adwaita.h>
+#include <stdbool.h>
+
+#include "task-properties.h"
 
 #define ERRANDS_TYPE_PLANNING (errands_planning_get_type())
 G_DECLARE_FINAL_TYPE(ErrandsPlanning, errands_planning, ERRANDS, PLANNING, AdwBreakpointBin)
@@ -17,6 +20,8 @@ struct _ErrandsPlanning {
   GtkWidget *month_btn;
   GtkWidget *weekdays_box;
   GtkWidget *weeks_box;
+  AdwOverlaySplitView *overlay_split_view;
+  ErrandsTaskProperties *properties;
 
   GDate anchor;         // A day inside the shown week / month
   gboolean month_view;  // TRUE: month, FALSE: week
