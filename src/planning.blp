@@ -16,9 +16,11 @@ template $ErrandsPlanning: Adw.BreakpointBin {
   }
 
   child: Adw.ToolbarView {
+    top-bar-style: raised;
+
     [top]
     Adw.HeaderBar {
-      title-widget: Adw.WindowTitle {
+      title-widget: Adw.WindowTitle title {
         title: _("Planning");
       };
 
@@ -29,10 +31,85 @@ template $ErrandsPlanning: Adw.BreakpointBin {
       }
     }
 
-    content: Adw.StatusPage {
-      icon-name: "errands-planning-symbolic";
-      title: _("Planning");
-      description: _("Under construction");
+    [top]
+    Box {
+      spacing: 6;
+      margin-start: 6;
+      margin-end: 6;
+      margin-bottom: 6;
+
+      Box {
+        styles [
+          "linked",
+        ]
+
+        Button prev_btn {
+          icon-name: "go-previous-symbolic";
+          tooltip-text: _("Previous");
+          clicked => $on_prev_clicked_cb(template);
+        }
+
+        Button {
+          label: _("Today");
+          clicked => $on_today_clicked_cb(template);
+        }
+
+        Button next_btn {
+          icon-name: "go-next-symbolic";
+          tooltip-text: _("Next");
+          clicked => $on_next_clicked_cb(template);
+        }
+      }
+
+      Box {
+        hexpand: true;
+      }
+
+      DropDown list_dropdown {
+        tooltip-text: _("Task List");
+        notify::selected => $on_list_selected_cb(template);
+      }
+
+      Box {
+        styles [
+          "linked",
+        ]
+
+        ToggleButton week_btn {
+          label: _("Week");
+          toggled => $on_view_toggled_cb(template);
+        }
+
+        ToggleButton month_btn {
+          label: _("Month");
+          group: week_btn;
+          active: true;
+          toggled => $on_view_toggled_cb(template);
+        }
+      }
+    }
+
+    content: Box {
+      orientation: vertical;
+
+      Box weekdays_box {
+        homogeneous: true;
+        margin-start: 6;
+        margin-end: 6;
+        margin-top: 6;
+      }
+
+      ScrolledWindow {
+        vexpand: true;
+        hscrollbar-policy: never;
+
+        child: Box weeks_box {
+          orientation: vertical;
+          margin-start: 6;
+          margin-end: 6;
+          margin-bottom: 6;
+        };
+      }
     };
   };
 }

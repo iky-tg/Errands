@@ -11,7 +11,21 @@ G_DECLARE_FINAL_TYPE(ErrandsPlanning, errands_planning, ERRANDS, PLANNING, AdwBr
 struct _ErrandsPlanning {
   AdwBreakpointBin parent_instance;
   GtkWidget *sidebar_btn;
+  AdwWindowTitle *title;
+  GtkWidget *list_dropdown;
+  GtkWidget *week_btn;
+  GtkWidget *month_btn;
+  GtkWidget *weekdays_box;
+  GtkWidget *weeks_box;
+
+  GDate anchor;         // A day inside the shown week / month
+  gboolean month_view;  // TRUE: month, FALSE: week
+  GPtrArray *list_uids; // Dropdown entries: NULL for "All Lists", then one uid per list
+  gboolean updating_dropdown;
+  GtkCssProvider *css_provider; // Colors of the task lists
 };
 
 // Refresh and show the planning (called when the sidebar item is activated)
 void errands_planning_show(ErrandsPlanning *self);
+// Rebuild the calendar (for example after a task changed)
+void errands_planning_refresh(ErrandsPlanning *self);

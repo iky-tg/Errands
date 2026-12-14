@@ -166,3 +166,56 @@ splitbutton > menubutton > button > arrow {
 .card.drop-after {
     box-shadow: inset 0 -3px 0 0 var(--accent-bg-color);
 }
+
+/* Fork: planning view */
+
+.planning-week {
+    border-bottom: 1px solid var(--border-color);
+}
+
+.planning-day {
+    border-right: 1px solid alpha(var(--border-color), 0.5);
+}
+
+.planning-weekend {
+    background-color: alpha(var(--shade-color), 0.5);
+}
+
+.planning-other-month {
+    background-color: var(--shade-color);
+}
+
+.planning-day-number {
+    padding: 2px 7px;
+}
+
+.planning-today {
+    background-color: var(--accent-bg-color);
+    color: var(--accent-fg-color);
+    border-radius: 9999px;
+    font-weight: bold;
+}
+
+.planning-bar {
+    min-height: 26px;
+    padding: 3px 8px;
+    margin: 0px 3px;
+    border-radius: 6px;
+    background-color: alpha(var(--accent-bg-color), 0.3);
+}
+
+.planning-cut-left {
+    margin-left: 0px;
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+}
+
+.planning-cut-right {
+    margin-right: 0px;
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
+}
+
+.planning-subtask {
+    font-style: italic;
+}
