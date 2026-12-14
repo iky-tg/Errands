@@ -12,7 +12,7 @@
 #endif
 // Fork: version of the fork (iky-tg/Errands), shown next to the upstream version in "About"
 #ifndef FORK_VERSION
-#define FORK_VERSION "1.1"
+#define FORK_VERSION "1.2"
 #endif
 #ifndef VERSION_COMMIT
 #define VERSION_COMMIT ""
