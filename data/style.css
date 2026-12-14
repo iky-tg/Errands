@@ -198,7 +198,7 @@ splitbutton > menubutton > button > arrow {
 
 .planning-bar {
     min-height: 26px;
-    padding: 3px 8px;
+    padding: 3px 0px;
     margin: 0px 3px;
     border-radius: 6px;
     background-color: alpha(var(--accent-bg-color), 0.3);
@@ -222,4 +222,12 @@ splitbutton > menubutton > button > arrow {
 
 .planning-drop-day {
     background-color: alpha(var(--accent-bg-color), 0.25);
+}
+
+.planning-handle {
+    border-radius: 3px;
+}
+
+.planning-handle:hover {
+    background-color: alpha(currentColor, 0.3);
 }

@@ -29,7 +29,11 @@ struct _ErrandsPlanning {
   gboolean updating_dropdown;
   GtkCssProvider *css_provider; // Colors of the task lists
   guint32 drag_day;             // Day of the bar where the dragged task was grabbed
-  GtkWidget *hover_day;         // Day highlighted while dragging over it
+  int drag_mode;                // What the drag does: move the task, or change its start or end
+  guint32 drag_task_start;      // Days of the dragged task (julian), for the preview
+  guint32 drag_task_end;
+  guint32 preview_from;         // Days highlighted while dragging (where the task would go)
+  guint32 preview_to;
 };
 
 // Refresh and show the planning (called when the sidebar item is activated)

@@ -12,6 +12,13 @@
 #include <adwaita.h>
 #include <glib/gi18n.h>
 
+// What a drag does
+enum {
+  DRAG_MOVE,      // Whole bar: move start and end
+  DRAG_START,     // Left edge: change the start only
+  DRAG_END,       // Right edge: change the end only
+};
+
 // A task placed on the calendar: from day `start` to day `end` (julian days, inclusive)
 typedef struct {
   ErrandsTaskItem *item;
@@ -225,8 +232,28 @@ static GtkWidget *create_task_bar(ErrandsPlanning *self, PlanningEntry *e, gbool
   GtkWidget *label = gtk_label_new(title);
   gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
   gtk_label_set_xalign(GTK_LABEL(label), 0);
+  gtk_widget_set_hexpand(label, TRUE);
+
+  // Edges: grab them to change the start (left) or the end (right).
+  // No handle where the task continues in another week: that edge isn't its real start / end.
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  for (int side = 0; side < 2; side++) {
+    gboolean cut = side == 0 ? cut_left : cut_right;
+    GtkWidget *edge = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_size_request(edge, 8, -1);
+    if (!cut) {
+      gtk_widget_add_css_class(edge, "planning-handle");
+      gtk_widget_set_cursor_from_name(edge, "ew-resize");
+      g_object_set_data(G_OBJECT(edge), "drag-mode", GINT_TO_POINTER(side == 0 ? DRAG_START : DRAG_END));
+      gtk_widget_set_tooltip_text(edge, side == 0 ? _("Drag to change the start date") : _("Drag to change the due date"));
+    }
+    if (side == 0) {
+      gtk_box_append(GTK_BOX(box), edge);
+      gtk_box_append(GTK_BOX(box), label);
+    } else gtk_box_append(GTK_BOX(box), edge);
+  }
   GtkWidget *bar = gtk_button_new();
-  gtk_button_set_child(GTK_BUTTON(bar), label);
+  gtk_button_set_child(GTK_BUTTON(bar), box);
   gtk_widget_add_css_class(bar, "planning-bar");
   char list_class[32];
   g_snprintf(list_class, sizeof(list_class), "planning-list-%u", e->list_idx);
@@ -318,6 +345,7 @@ static GtkWidget *create_week(ErrandsPlanning *self, guint32 week_start, guint m
     char key[8];
     g_snprintf(key, sizeof(key), "day%d", col);
     g_object_set_data(G_OBJECT(grid), key, bg);
+    g_object_set_data(G_OBJECT(bg), "julian", GUINT_TO_POINTER(day));
 
     // Day number
     char buf[8];
@@ -393,7 +421,7 @@ void errands_planning_refresh(ErrandsPlanning *self) {
   g_array_sort(entries, compare_entries);
 
   // Rebuild the weeks
-  self->hover_day = NULL;
+  self->preview_from = self->preview_to = 0;
   GtkWidget *child;
   while ((child = gtk_widget_get_first_child(self->weeks_box))) gtk_box_remove(GTK_BOX(self->weeks_box), child);
   GDate t;
@@ -467,10 +495,24 @@ static GdkContentProvider *on_drag_prepare_cb(GtkDragSource *source, double x, d
   GtkWidget *grid = gtk_widget_get_parent(bar);
   ErrandsTaskItem *item = g_object_get_data(G_OBJECT(bar), "item");
   if (!item || !grid) return NULL;
+  // Grabbed by an edge? Then only that date changes
+  self->drag_mode = DRAG_MOVE;
+  for (GtkWidget *w = gtk_widget_pick(bar, x, y, GTK_PICK_DEFAULT); w && w != bar; w = gtk_widget_get_parent(w))
+    if (g_object_get_data(G_OBJECT(w), "drag-mode")) {
+      self->drag_mode = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "drag-mode"));
+      break;
+    }
   // Remember which day of the bar was grabbed, so the task keeps its place under the pointer
   graphene_point_t p;
   if (!gtk_widget_compute_point(bar, grid, &GRAPHENE_POINT_INIT(x, y), &p)) return NULL;
   self->drag_day = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(grid), "week-start")) + column_at(grid, p.x);
+  // Days of the task, as drawn
+  guint32 start = ical_to_julian(errands_task_item_get_dtstart(item));
+  guint32 end = ical_to_julian(errands_task_item_get_dtend(item));
+  if (!start) start = end;
+  if (!end) end = start;
+  self->drag_task_start = MIN(start, end);
+  self->drag_task_end = MAX(start, end);
   GValue value = G_VALUE_INIT;
   g_value_init(&value, ERRANDS_TYPE_TASK_ITEM);
   g_value_set_object(&value, item);
@@ -479,35 +521,89 @@ static GdkContentProvider *on_drag_prepare_cb(GtkDragSource *source, double x, d
   return provider;
 }
 
-static void set_hover_day(ErrandsPlanning *self, GtkWidget *day) {
-  if (self->hover_day == day) return;
-  if (self->hover_day) gtk_widget_remove_css_class(self->hover_day, "planning-drop-day");
-  self->hover_day = day;
-  if (day) gtk_widget_add_css_class(day, "planning-drop-day");
+// Highlight the days from `from` to `to` (julian, inclusive): where the dragged task would be.
+// 0, 0 removes the highlight.
+static void set_preview(ErrandsPlanning *self, guint32 from, guint32 to) {
+  if (from == self->preview_from && to == self->preview_to) return;
+  self->preview_from = from;
+  self->preview_to = to;
+  for (GtkWidget *grid = gtk_widget_get_first_child(self->weeks_box); grid; grid = gtk_widget_get_next_sibling(grid))
+    for (int col = 0; col < 7; col++) {
+      char key[8];
+      g_snprintf(key, sizeof(key), "day%d", col);
+      GtkWidget *bg = g_object_get_data(G_OBJECT(grid), key);
+      if (!bg) continue;
+      guint32 day = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(bg), "julian"));
+      if (from && day >= from && day <= to) gtk_widget_add_css_class(bg, "planning-drop-day");
+      else gtk_widget_remove_css_class(bg, "planning-drop-day");
+    }
 }
 
 static void on_drag_begin_cb(GtkDragSource *source, GdkDrag *drag, ErrandsPlanning *self) {
   GtkWidget *bar = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
-  g_autoptr(GdkPaintable) icon = gtk_widget_paintable_new(bar);
-  gtk_drag_source_set_icon(source, icon, 10, 10);
+  if (self->drag_mode == DRAG_MOVE) {
+    // Moving: the bar follows the pointer
+    g_autoptr(GdkPaintable) icon = gtk_widget_paintable_new(bar);
+    gtk_drag_source_set_icon(source, icon, 10, 10);
+  } else {
+    // Stretching: only a small arrow follows the pointer, the highlighted days show the new length
+    gtk_drag_source_set_icon(source, NULL, 0, 0);
+    GtkWidget *arrow = gtk_image_new_from_icon_name(self->drag_mode == DRAG_START ? "go-previous-symbolic" : "go-next-symbolic");
+    gtk_drag_icon_set_child(GTK_DRAG_ICON(gtk_drag_icon_get_for_drag(drag)), arrow);
+  }
 }
 
 // Drag finished (dropped or cancelled): forget the grabbed day
 static void on_drag_end_cb(GtkDragSource *source, GdkDrag *drag, gboolean delete_data, ErrandsPlanning *self) {
   self->drag_day = 0;
-  set_hover_day(self, NULL);
+  self->drag_mode = DRAG_MOVE;
+  self->drag_task_start = self->drag_task_end = 0;
+  set_preview(self, 0, 0);
+}
+
+// Put `date` on `day` (julian), keeping its time. If the task has no such date yet,
+// it is made from the other date of the task (same type: day only, or day and time).
+static icaltimetype date_on_day(icaltimetype date, icaltimetype other, guint32 day) {
+  icaltimetype base = icaltime_is_null_time(date) ? other : date;
+  icaltime_adjust(&base, (int)day - (int)ical_to_julian(base), 0, 0, 0);
+  return base;
+}
+
+// Change only the start or only the end of the task. The start never goes after the end.
+static gboolean resize_task(ErrandsTaskItem *item, int mode, guint32 day) {
+  icaltimetype start = errands_task_item_get_dtstart(item);
+  icaltimetype due = errands_task_item_get_dtend(item);
+  if (icaltime_is_null_time(start) && icaltime_is_null_time(due)) return FALSE;
+  guint32 start_day = ical_to_julian(start), due_day = ical_to_julian(due);
+  if (mode == DRAG_START) {
+    if (due_day && day > due_day) day = due_day;
+    if (day == start_day) return FALSE;
+    g_message("Planning: Change start of task '%s'", errands_task_item_get_uid(item));
+    icaltimetype new_start = date_on_day(start, due, day);
+    errands_task_item_set_dtstart(item, &new_start);
+  } else {
+    if (start_day && day < start_day) day = start_day;
+    if (day == due_day) return FALSE;
+    g_message("Planning: Change due date of task '%s'", errands_task_item_get_uid(item));
+    icaltimetype new_due = date_on_day(due, start, day);
+    errands_task_item_set_dtend(item, &new_due);
+  }
+  return TRUE;
 }
 
 
 static GdkDragAction on_drop_motion_cb(GtkDropTarget *target, double x, double y, ErrandsPlanning *self) {
   GtkWidget *grid = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
-  char key[8];
-  g_snprintf(key, sizeof(key), "day%d", column_at(grid, x));
-  set_hover_day(self, g_object_get_data(G_OBJECT(grid), key));
+  guint32 day = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(grid), "week-start")) + column_at(grid, x);
+  guint32 s = self->drag_task_start, e = self->drag_task_end;
+  if (!s || !self->drag_day) set_preview(self, day, day); // Task dragged from elsewhere
+  else if (self->drag_mode == DRAG_START) set_preview(self, MIN(day, e), e);
+  else if (self->drag_mode == DRAG_END) set_preview(self, s, MAX(day, s));
+  else set_preview(self, s + (day - self->drag_day), e + (day - self->drag_day));
   return GDK_ACTION_MOVE;
 }
 
-static void on_drop_leave_cb(GtkDropTarget *target, ErrandsPlanning *self) { set_hover_day(self, NULL); }
+static void on_drop_leave_cb(GtkDropTarget *target, ErrandsPlanning *self) { set_preview(self, 0, 0); }
 
 static gboolean refresh_idle_cb(gpointer data) {
   errands_planning_refresh(ERRANDS_PLANNING(data));
@@ -515,11 +611,20 @@ static gboolean refresh_idle_cb(gpointer data) {
 }
 
 static gboolean on_drop_cb(GtkDropTarget *target, const GValue *value, double x, double y, ErrandsPlanning *self) {
-  set_hover_day(self, NULL);
+  set_preview(self, 0, 0);
   if (!G_VALUE_HOLDS(value, ERRANDS_TYPE_TASK_ITEM)) return FALSE;
   ErrandsTaskItem *item = g_value_get_object(value);
   GtkWidget *grid = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
   guint32 day = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(grid), "week-start")) + column_at(grid, x);
+  // Dragged by an edge: change only the start or the end
+  if (self->drag_mode != DRAG_MOVE) {
+    int mode = self->drag_mode;
+    self->drag_mode = DRAG_MOVE;
+    self->drag_day = 0;
+    if (!resize_task(item, mode, day)) return FALSE;
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, refresh_idle_cb, g_object_ref(self), g_object_unref);
+    return TRUE;
+  }
   // A task dragged from the task list has no grab day: its first day goes under the pointer
   if (!self->drag_day) {
     guint32 first = ical_to_julian(errands_task_item_get_dtstart(item));
