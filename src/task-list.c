@@ -567,6 +567,9 @@ static void on_action_completed_filter_cb(GSimpleAction *action, GVariant *param
   errands_ui_state_set_completed_filter(value);
   // Keep the original boolean setting in sync (shown = "show", anything else = hidden)
   errands_settings_set_show_completed(state.settings, value == ERRANDS_STATUS_FILTER_SHOW);
+  // Fork: "Hide All" <-> "Hide Main Tasks Only" doesn't change the setting: tell the tasks anyway,
+  // so they show or hide their expand arrow
+  g_object_notify(G_OBJECT(state.settings), "show-completed");
   gtk_filter_changed(self->tree_filter, GTK_FILTER_CHANGE_DIFFERENT);
   errands_task_list_update(self);
 }
@@ -578,6 +581,9 @@ static void on_action_cancelled_filter_cb(GSimpleAction *action, GVariant *param
   self->cancelled_filter = value;
   errands_ui_state_set_cancelled_filter(value);
   errands_settings_set_show_cancelled(state.settings, value == ERRANDS_STATUS_FILTER_SHOW);
+  // Fork: "Hide All" <-> "Hide Main Tasks Only" doesn't change the setting: tell the tasks anyway,
+  // so they show or hide their expand arrow
+  g_object_notify(G_OBJECT(state.settings), "show-cancelled");
   gtk_filter_changed(self->tree_filter, GTK_FILTER_CHANGE_DIFFERENT);
   errands_task_list_update(self);
 }

@@ -768,8 +768,14 @@ void errands_task_item_schedule_rrule_check(ErrandsTaskItem *self) {
 void errands_task_item_update(ErrandsTaskItem *self) {
   if (!self || !self->children_model) return;
 
-  bool show_completed = errands_settings_get_show_completed(state.settings);
-  bool show_cancelled = errands_settings_get_show_cancelled(state.settings);
+  // Fork: follow the 3-state filters of the task list. Sub-tasks are hidden only with "Hide All":
+  // with "Hide Main Tasks Only", the sub-tasks of a visible task stay visible, so its arrow must stay too.
+  ErrandsStatusFilter completed_filter = errands_ui_state_get_completed_filter(
+      errands_settings_get_show_completed(state.settings) ? ERRANDS_STATUS_FILTER_SHOW : ERRANDS_STATUS_FILTER_HIDE_ALL);
+  ErrandsStatusFilter cancelled_filter = errands_ui_state_get_cancelled_filter(
+      errands_settings_get_show_cancelled(state.settings) ? ERRANDS_STATUS_FILTER_SHOW : ERRANDS_STATUS_FILTER_HIDE_ALL);
+  bool show_completed = completed_filter != ERRANDS_STATUS_FILTER_HIDE_ALL;
+  bool show_cancelled = cancelled_filter != ERRANDS_STATUS_FILTER_HIDE_ALL;
   GListModel *children_model = G_LIST_MODEL(self->children_model);
   guint visible = 0, uncompleted = 0, completed = 0, total = 0;
   for_range(i, 0, g_list_model_get_n_items(children_model)) {
