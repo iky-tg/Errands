@@ -35,6 +35,7 @@ static void on_buffer_changed_cb(ErrandsTaskList *self, GtkTextBuffer *buffer);
 static void on_task_list_search_cb(ErrandsTaskList *self, GtkSearchEntry *entry);
 static void on_listview_activate_cb(GtkListView *list_view, guint position);
 static void on_show_properties_toggled_cb(ErrandsTaskList *self);
+static void on_planning_toggled_cb(ErrandsTaskList *self, GtkToggleButton *btn);
 static void on_filters_changed_cb(GObject *object, GParamSpec *pspec, ErrandsTaskList *self);
 
 static void on_focus_entry_action_cb(GSimpleAction *action, GVariant *param, ErrandsTaskList *self);
@@ -103,6 +104,7 @@ static void finalize(GObject *gobject) {
 
 static void errands_task_list_class_init(ErrandsTaskListClass *klass) {
   g_type_ensure(ERRANDS_TYPE_TASK_PROPERTIES);
+  g_type_ensure(ERRANDS_TYPE_PLANNING); // Fork
 
   G_OBJECT_CLASS(klass)->finalize = finalize;
 
@@ -122,6 +124,9 @@ static void errands_task_list_class_init(ErrandsTaskListClass *klass) {
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, list_view);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, sidebar_btn);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, expand_all_btn);
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, planning_btn);   // Fork
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, tasks_paned);    // Fork
+  gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, split_planning); // Fork
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, overlay_split_view);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(klass), ErrandsTaskList, properties);
   gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_task_list_search_cb);
@@ -130,6 +135,7 @@ static void errands_task_list_class_init(ErrandsTaskListClass *klass) {
   gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_bind_item_cb);
   gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_unbind_item_cb);
   gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_show_properties_toggled_cb);
+  gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_planning_toggled_cb); // Fork
   gtk_widget_class_bind_template_callback(GTK_WIDGET_CLASS(klass), on_buffer_changed_cb);
 }
 
@@ -139,6 +145,8 @@ static GListModel *task_children_func(gpointer item, gpointer user_data) {
 
 static void errands_task_list_init(ErrandsTaskList *self) {
   gtk_widget_init_template(GTK_WIDGET(self));
+  // Fork: the planning above the tasks opens its tasks in this list's properties panel
+  errands_planning_set_embedded(ERRANDS_PLANNING(self->split_planning), self->properties);
 
   GSimpleActionGroup *ag = errands_add_action_group(self, "task-list");
   self->add_task_action = errands_add_action(ag, "add-task", on_action_add_task_cb, self, NULL);
@@ -1115,6 +1123,18 @@ static void on_show_properties_toggled_cb(ErrandsTaskList *self) {
                                      opened ? ADW_TOOLBAR_RAISED_BORDER : ADW_TOOLBAR_FLAT);
   if (opened) return;
   errands_task_properties_close(self->properties);
+}
+
+// Fork: the planning button splits the page (planning at the top, tasks at the bottom) or hides the planning
+static void on_planning_toggled_cb(ErrandsTaskList *self, GtkToggleButton *btn) {
+  gboolean active = gtk_toggle_button_get_active(btn);
+  g_message("Task List: %s planning", active ? "Show" : "Hide");
+  gtk_widget_set_visible(self->split_planning, active);
+  if (!active) return;
+  errands_planning_show(ERRANDS_PLANNING(self->split_planning));
+  // Half of the height for each part (the separator can then be moved by hand)
+  int height = gtk_widget_get_height(GTK_WIDGET(self->tasks_paned));
+  if (height > 0) gtk_paned_set_position(self->tasks_paned, height / 2);
 }
 
 static void on_filters_changed_cb(GObject *object, GParamSpec *pspec, ErrandsTaskList *self) {

@@ -36,6 +36,9 @@ struct _ErrandsTaskList {
   GtkWidget *list_view;
   GtkWidget *sidebar_btn;
   GtkWidget *expand_all_btn; // Fork: expand / collapse all tasks
+  GtkWidget *planning_btn;   // Fork: show / hide the planning above the tasks
+  GtkPaned *tasks_paned;     // Fork
+  GtkWidget *split_planning; // Fork: ErrandsPlanning
   ErrandsTaskProperties *properties;
 
   // Fork: remembered expanded state and status filters

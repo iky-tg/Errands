@@ -34,6 +34,7 @@ static void on_today_clicked_cb(ErrandsPlanning *self);
 static void on_view_toggled_cb(ErrandsPlanning *self, GtkToggleButton *btn);
 static void on_list_selected_cb(ErrandsPlanning *self);
 static void on_properties_toggled_cb(ErrandsPlanning *self);
+static void on_map_cb(ErrandsPlanning *self);
 static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self);
 static GdkContentProvider *on_drag_prepare_cb(GtkDragSource *source, double x, double y, ErrandsPlanning *self);
 static void on_drag_begin_cb(GtkDragSource *source, GdkDrag *drag, ErrandsPlanning *self);
@@ -46,8 +47,13 @@ static gboolean on_drop_cb(GtkDropTarget *target, const GValue *value, double x,
 
 G_DEFINE_TYPE(ErrandsPlanning, errands_planning, ADW_TYPE_BREAKPOINT_BIN)
 
+// All planning widgets (full page and split view), to redraw them when tasks change
+static GSList *instances = NULL;
+
 static void dispose(GObject *gobject) {
   ErrandsPlanning *self = ERRANDS_PLANNING(gobject);
+  instances = g_slist_remove(instances, self);
+  g_clear_handle_id(&self->refresh_id, g_source_remove);
   if (self->css_provider) {
     gtk_style_context_remove_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(self->css_provider));
     g_clear_object(&self->css_provider);
@@ -71,6 +77,7 @@ static void errands_planning_class_init(ErrandsPlanningClass *class) {
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, weeks_box);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, overlay_split_view);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, properties);
+  gtk_widget_class_bind_template_child(wc, ErrandsPlanning, header_bar);
   gtk_widget_class_bind_template_callback(wc, on_prev_clicked_cb);
   gtk_widget_class_bind_template_callback(wc, on_next_clicked_cb);
   gtk_widget_class_bind_template_callback(wc, on_today_clicked_cb);
@@ -103,6 +110,8 @@ static void errands_planning_init(ErrandsPlanning *self) {
   self->css_provider = gtk_css_provider_new();
   gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(self->css_provider),
                                              GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+  instances = g_slist_prepend(instances, self);
+  g_signal_connect(self, "map", G_CALLBACK(on_map_cb), NULL);
   g_message("Planning: Created");
 }
 
@@ -230,8 +239,11 @@ static GtkWidget *create_task_bar(ErrandsPlanning *self, PlanningEntry *e, gbool
                                   GHashTable *task_colors) {
   const char *title = errands_task_item_get_title(e->item);
   GtkWidget *label = gtk_label_new(title);
-  gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+  // Fork: long titles go on several lines instead of being cut
+  gtk_label_set_wrap(GTK_LABEL(label), TRUE);
+  gtk_label_set_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR);
   gtk_label_set_xalign(GTK_LABEL(label), 0);
+  gtk_widget_set_valign(label, GTK_ALIGN_CENTER);
   gtk_widget_set_hexpand(label, TRUE);
 
   // Edges: grab them to change the start (left) or the end (right).
@@ -437,7 +449,41 @@ void errands_planning_refresh(ErrandsPlanning *self) {
   g_array_unref(entries);
 }
 
+void errands_planning_set_embedded(ErrandsPlanning *self, ErrandsTaskProperties *properties) {
+  gtk_widget_set_visible(self->header_bar, FALSE);
+  self->external_properties = properties;
+}
+
+static gboolean delayed_refresh_cb(gpointer data) {
+  ErrandsPlanning *self = ERRANDS_PLANNING(data);
+  if (self->drag_task_start) return G_SOURCE_CONTINUE; // A bar is being dragged: wait until it's dropped
+  self->refresh_id = 0;
+  errands_planning_refresh(self);
+  return G_SOURCE_REMOVE;
+}
+
+void errands_planning_tasks_changed(void) {
+  for (GSList *l = instances; l; l = l->next) {
+    ErrandsPlanning *self = l->data;
+    if (!gtk_widget_get_mapped(GTK_WIDGET(self))) {
+      self->dirty = TRUE;
+      continue;
+    }
+    // Wait a little: several changes in a row give only one redraw
+    g_clear_handle_id(&self->refresh_id, g_source_remove);
+    self->refresh_id = g_timeout_add(400, delayed_refresh_cb, self);
+  }
+}
+
+// Shown again after tasks changed while it was hidden
+static void on_map_cb(ErrandsPlanning *self) {
+  if (!self->dirty) return;
+  self->dirty = FALSE;
+  errands_planning_show(self);
+}
+
 void errands_planning_show(ErrandsPlanning *self) {
+  self->dirty = FALSE;
   g_message("Planning: Show");
   // Week or month, as chosen last time (also after a restart)
   self->month_view = !errands_settings_get_planning_week(state.settings);
@@ -480,7 +526,8 @@ static void on_view_toggled_cb(ErrandsPlanning *self, GtkToggleButton *btn) {
 
 static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self) {
   ErrandsTaskItem *item = g_object_get_data(G_OBJECT(bar), "item");
-  if (item) errands_task_properties_show_properties(self->properties, item);
+  // In the split view, the task opens in the task list's panel (full height)
+  if (item) errands_task_properties_show_properties(self->external_properties ? self->external_properties : self->properties, item);
 }
 
 // Column (0 = Monday) under the x position of a week grid

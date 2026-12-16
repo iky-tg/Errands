@@ -34,9 +34,17 @@ struct _ErrandsPlanning {
   guint32 drag_task_end;
   guint32 preview_from;         // Days highlighted while dragging (where the task would go)
   guint32 preview_to;
+  GtkWidget *header_bar;                   // Hidden when the planning is shown above the task list
+  ErrandsTaskProperties *external_properties; // Fork: properties panel used instead of ours (split view)
+  guint refresh_id;                        // Pending refresh after tasks changed
+  gboolean dirty;                          // Tasks changed while hidden: refresh when shown again
 };
 
 // Refresh and show the planning (called when the sidebar item is activated)
 void errands_planning_show(ErrandsPlanning *self);
 // Rebuild the calendar (for example after a task changed)
 void errands_planning_refresh(ErrandsPlanning *self);
+// Fork: planning shown above the task list: no header bar, tasks open in `properties`
+void errands_planning_set_embedded(ErrandsPlanning *self, ErrandsTaskProperties *properties);
+// Fork: tasks were changed or saved somewhere: redraw the visible plannings (a bit later)
+void errands_planning_tasks_changed(void);

@@ -217,6 +217,14 @@ template $ErrandsTaskList: Adw.BreakpointBin {
           }
         }
 
+        // Fork: show / hide the planning above the tasks
+        [end]
+        ToggleButton planning_btn {
+          icon-name: "errands-planning-symbolic";
+          tooltip-text: _("Show / Hide Planning");
+          toggled => $on_planning_toggled_cb(template);
+        }
+
         [end]
         ToggleButton search_btn {
           icon-name: "errands-search-symbolic";
@@ -255,89 +263,100 @@ template $ErrandsTaskList: Adw.BreakpointBin {
         max-sidebar-width: 500;
         notify::show-sidebar => $on_show_properties_toggled_cb(template);
 
-        content: Box {
+        // Fork: planning at the top (hidden until the planning button is pressed), tasks at the bottom
+        content: Paned tasks_paned {
           orientation: vertical;
+          shrink-start-child: false;
+          shrink-end-child: false;
 
-          Adw.StatusPage {
-            title: _("No Tasks");
-            icon-name: "errands-select-symbolic";
-            vexpand: true;
-            visible: bind scrl.visible inverted;
-          }
+          start-child: $ErrandsPlanning split_planning {
+            visible: false;
+          };
 
-          ScrolledWindow scrl {
-            vexpand: true;
+          end-child: Box {
+            orientation: vertical;
 
-            ListView list_view {
-              enable-rubberband: false;
-
-              factory: SignalListItemFactory {
-                setup => $on_setup_item_cb();
-                bind => $on_bind_item_cb();
-                unbind => $on_unbind_item_cb();
-              };
-
-              activate => $on_listview_activate_cb();
+            Adw.StatusPage {
+              title: _("No Tasks");
+              icon-name: "errands-select-symbolic";
+              vexpand: true;
+              visible: bind scrl.visible inverted;
             }
-          }
 
-          Separator {}
+            ScrolledWindow scrl {
+              vexpand: true;
 
-          Box entry_box {
-            styles [
-              "toolbar",
-            ]
+              ListView list_view {
+                enable-rubberband: false;
 
-            ScrolledWindow {
-              max-content-height: 150;
-              propagate-natural-height: true;
-              vscrollbar-policy: external;
+                factory: SignalListItemFactory {
+                  setup => $on_setup_item_cb();
+                  bind => $on_bind_item_cb();
+                  unbind => $on_unbind_item_cb();
+                };
 
+                activate => $on_listview_activate_cb();
+              }
+            }
+
+            Separator {}
+
+            Box entry_box {
               styles [
-                "task-entry",
+                "toolbar",
               ]
 
-              TextView text_view {
-                tooltip-markup: _(
-                  "<i>Ctrl+Return</i> - Insert new line\n\n<b>Inline properties syntax:</b>\n\n<b>##tag</b>  Add tag.\n<b>#pN</b>     Set priority. <b>N</b> is number in range <b>0..9</b>."
-                );
-                hexpand: true;
-                top-margin: 8;
-                bottom-margin: 6;
-                left-margin: 6;
-                right-margin: 6;
-
-                buffer: TextBuffer buffer {
-                  changed => $on_buffer_changed_cb(template);
-                };
+              ScrolledWindow {
+                max-content-height: 150;
+                propagate-natural-height: true;
+                vscrollbar-policy: external;
 
                 styles [
                   "task-entry",
                 ]
 
-                ShortcutController {
-                  scope: local;
+                TextView text_view {
+                  tooltip-markup: _(
+                    "<i>Ctrl+Return</i> - Insert new line\n\n<b>Inline properties syntax:</b>\n\n<b>##tag</b>  Add tag.\n<b>#pN</b>     Set priority. <b>N</b> is number in range <b>0..9</b>."
+                  );
+                  hexpand: true;
+                  top-margin: 8;
+                  bottom-margin: 6;
+                  left-margin: 6;
+                  right-margin: 6;
 
-                  Shortcut {
-                    trigger: "Return";
-                    action: "action(task-list.add-task)";
+                  buffer: TextBuffer buffer {
+                    changed => $on_buffer_changed_cb(template);
+                  };
+
+                  styles [
+                    "task-entry",
+                  ]
+
+                  ShortcutController {
+                    scope: local;
+
+                    Shortcut {
+                      trigger: "Return";
+                      action: "action(task-list.add-task)";
+                    }
                   }
                 }
               }
-            }
 
-            Button entry_apply_btn {
-              icon-name: "errands-select-symbolic";
-              valign: end;
-              tooltip-text: _("Add Task");
-              action-name: "task-list.add-task";
+              Button entry_apply_btn {
+                icon-name: "errands-select-symbolic";
+                valign: end;
+                tooltip-text: _("Add Task");
+                action-name: "task-list.add-task";
 
-              styles [
-                "circular",
-                "suggested-action",
-              ]
+                styles [
+                  "circular",
+                  "suggested-action",
+                ]
+              }
             }
-          }
+          };
         };
 
         sidebar: $ErrandsTaskProperties properties {};

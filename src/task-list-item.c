@@ -3,6 +3,7 @@
 
 #include "task-list-item.h"
 #include "data.h"
+#include "planning.h" // Fork
 #include "settings.h"
 #include "state.h"
 #include "sync.h"
@@ -237,6 +238,7 @@ void errands_task_list_item_save(ErrandsTaskListItem *self) {
   g_assert(ERRANDS_IS_TASK_LIST_ITEM(self));
   if (self->save_timeout_id) g_source_remove(self->save_timeout_id);
   self->save_timeout_id = g_timeout_add_full(G_PRIORITY_DEFAULT, 250, save_timeout_cb, g_object_ref(self), g_object_unref);
+  errands_planning_tasks_changed(); // Fork: keep the planning up to date
 }
 
 void errands_task_list_item_save_now(ErrandsTaskListItem *self) { save_timeout_cb(self); }
