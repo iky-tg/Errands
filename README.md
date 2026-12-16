@@ -22,7 +22,7 @@
 
 ## What this fork adds
 
-Current version: **fork 1.3**, based on Errands **51.3.1**.
+Current version: **fork 1.3.1**, based on Errands **51.3.1**.
 
 - **Planning**: a weekly / monthly calendar of your scheduled tasks (new item in the sidebar). Tasks with a start and a due date show as bars across the days (a task with only one date shows on that day), in their list or task color. Choose one list or all lists. Click a task to open its properties, drag it to move it, or drag its edges to change only its start or due date. The chosen list and view are remembered. A **Planning button** in the task list splits the page: planning at the top, tasks at the bottom (press it again to hide the planning). Long task titles go on several lines.
 - **Active tasks**: mark the tasks you are currently working on. They are highlighted, shown at the top of the list, and can be filtered with an "active only" filter.
