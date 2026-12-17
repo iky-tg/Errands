@@ -36,6 +36,7 @@ static void on_list_selected_cb(ErrandsPlanning *self);
 static void on_properties_toggled_cb(ErrandsPlanning *self);
 static void on_map_cb(ErrandsPlanning *self);
 static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self);
+static void on_bar_menu_cb(GtkGestureClick *gesture, int n_press, double x, double y, ErrandsPlanning *self);
 static GdkContentProvider *on_drag_prepare_cb(GtkDragSource *source, double x, double y, ErrandsPlanning *self);
 static void on_drag_begin_cb(GtkDragSource *source, GdkDrag *drag, ErrandsPlanning *self);
 static void on_drag_end_cb(GtkDragSource *source, GdkDrag *drag, gboolean delete_data, ErrandsPlanning *self);
@@ -297,6 +298,12 @@ static GtkWidget *create_task_bar(ErrandsPlanning *self, PlanningEntry *e, gbool
   g_object_set_data_full(G_OBJECT(bar), "item", g_object_ref(e->item), g_object_unref);
   g_signal_connect(bar, "clicked", G_CALLBACK(on_bar_clicked_cb), self);
 
+  // Fork (issue #5): secondary click (right click): small menu to complete the task
+  GtkGesture *menu_click = gtk_gesture_click_new();
+  gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(menu_click), GDK_BUTTON_SECONDARY);
+  g_signal_connect(menu_click, "pressed", G_CALLBACK(on_bar_menu_cb), self);
+  gtk_widget_add_controller(bar, GTK_EVENT_CONTROLLER(menu_click));
+
   // Drag: move the task to other days
   GtkDragSource *drag = gtk_drag_source_new();
   gtk_drag_source_set_actions(drag, GDK_ACTION_MOVE);
@@ -528,6 +535,48 @@ static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self) {
   ErrandsTaskItem *item = g_object_get_data(G_OBJECT(bar), "item");
   // In the split view, the task opens in the task list's panel (full height)
   if (item) errands_task_properties_show_properties(self->external_properties ? self->external_properties : self->properties, item);
+}
+
+// Fork (issue #5): "Mark as completed" chosen in the menu of a bar
+static void on_complete_clicked_cb(GtkButton *btn, ErrandsPlanning *self) {
+  GtkWidget *popover = gtk_widget_get_ancestor(GTK_WIDGET(btn), GTK_TYPE_POPOVER);
+  g_autoptr(ErrandsTaskItem) item = g_object_get_data(G_OBJECT(btn), "item");
+  if (item) {
+    g_object_ref(item);
+    g_message("Planning: Complete task '%s'", errands_task_item_get_uid(item));
+    // Same as ticking the task in the list: sub-tasks are completed too, the task is saved
+    errands_task_item_set_completed(item, TRUE);
+    // Completed tasks are not planned anymore: redraw without it
+    errands_planning_tasks_changed();
+  }
+  // Last: closing the menu destroys this button
+  if (popover) gtk_popover_popdown(GTK_POPOVER(popover));
+}
+
+// Fork (issue #5): secondary click on a bar: show a small menu next to it
+static void on_bar_menu_cb(GtkGestureClick *gesture, int n_press, double x, double y, ErrandsPlanning *self) {
+  GtkWidget *bar = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
+  ErrandsTaskItem *item = g_object_get_data(G_OBJECT(bar), "item");
+  if (!item) return;
+  gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+
+  GtkWidget *btn = gtk_button_new();
+  GtkWidget *content = adw_button_content_new();
+  adw_button_content_set_icon_name(ADW_BUTTON_CONTENT(content), "object-select-symbolic");
+  adw_button_content_set_label(ADW_BUTTON_CONTENT(content), _("Mark as Completed"));
+  gtk_button_set_child(GTK_BUTTON(btn), content);
+  gtk_widget_add_css_class(btn, "flat");
+  g_object_set_data_full(G_OBJECT(btn), "item", g_object_ref(item), g_object_unref);
+  g_signal_connect(btn, "clicked", G_CALLBACK(on_complete_clicked_cb), self);
+
+  GtkWidget *popover = gtk_popover_new();
+  gtk_popover_set_child(GTK_POPOVER(popover), btn);
+  gtk_popover_set_has_arrow(GTK_POPOVER(popover), TRUE);
+  gtk_widget_set_parent(popover, bar);
+  gtk_popover_set_pointing_to(GTK_POPOVER(popover), &(GdkRectangle){(int)x, (int)y, 1, 1});
+  // Remove the popover once closed (the bar may be rebuilt meanwhile)
+  g_signal_connect(popover, "closed", G_CALLBACK(gtk_widget_unparent), NULL);
+  gtk_popover_popup(GTK_POPOVER(popover));
 }
 
 // Column (0 = Monday) under the x position of a week grid

@@ -969,6 +969,9 @@ msgstr "Mois"
 msgid "All Lists"
 msgstr "Toutes les listes"
 
+msgid "Mark as Completed"
+msgstr "Marquer comme terminée"
+
 msgid "Drag to change the start date"
 msgstr "Glisser pour changer la date de début"
 
