@@ -27,6 +27,7 @@
 static void on_add_attachment_action_cb(GSimpleAction *action, GVariant *param, ErrandsTaskProperties *self);
 static void on_clear_color_action_cb(GSimpleAction *action, GVariant *param, ErrandsTaskProperties *self);
 static void on_undo_description_action_cb(GSimpleAction *action, GVariant *param, ErrandsTaskProperties *self);
+static void on_priority_selected_cb(ErrandsTaskProperties *self); // Fork
 
 static void on_tag_entry_activated_cb(ErrandsTaskProperties *self, AdwEntryRow *entry);
 static void on_description_changed_cb(GtkTextBuffer *buffer, ErrandsTaskProperties *self);
@@ -122,6 +123,9 @@ static void errands_task_properties_init(ErrandsTaskProperties *self) {
   gtk_source_buffer_set_style_scheme(self->notes_buffer, style_scheme);
   g_object_bind_property_full(style_mgr, "dark", self->notes_buffer, "style-scheme", G_BINDING_SYNC_CREATE,
                               (GBindingTransformFunc)on_style_toggled_cb, NULL, self, NULL);
+
+  // Fork: apply the priority right away
+  g_signal_connect_swapped(self->priority, "notify::selected", G_CALLBACK(on_priority_selected_cb), self);
 }
 
 ErrandsTaskProperties *errands_task_properties_new() { return g_object_new(ERRANDS_TYPE_TASK_PROPERTIES, NULL); }
@@ -317,6 +321,23 @@ static void set_color_recursive(ErrandsTaskItem *item, const char *color) {
   }
 }
 
+// Write the priority chosen in the combo to the task, if a different step was chosen
+static void apply_priority(ErrandsTaskProperties *self) {
+  if (!self->item) return;
+  guint priority = adw_combo_row_get_selected(self->priority);
+  if (priority == GTK_INVALID_LIST_POSITION) return;
+  if (priority != priority_to_row(errands_task_item_get_priority(self->item))) {
+    if (priority == 3) priority = 1;
+    else if (priority == 2) priority = 5;
+    else if (priority == 1) priority = 9;
+    errands_task_item_set_priority(self->item, priority); // Also sorts the list again
+  }
+}
+
+// Fork: the priority is applied as soon as it is chosen (not only when the panel closes),
+// so the list sorted by priority moves the task right away
+static void on_priority_selected_cb(ErrandsTaskProperties *self) { apply_priority(self); }
+
 void errands_task_properties_close(ErrandsTaskProperties *self) {
   g_message("Task Properties: Close");
 
@@ -361,13 +382,7 @@ void errands_task_properties_close(ErrandsTaskProperties *self) {
 
   // Priority. The row only has four steps, so only write when a different step was chosen: writing the step's value
   // back changed e.g. Tasks.org's medium priority 5 to 6 and re-uploaded the task whenever it was merely opened.
-  guint priority = adw_combo_row_get_selected(self->priority);
-  if (priority != priority_to_row(errands_task_item_get_priority(self->item))) {
-    if (priority == 3) priority = 1;
-    else if (priority == 2) priority = 5;
-    else if (priority == 1) priority = 9;
-    errands_task_item_set_priority(self->item, priority);
-  }
+  apply_priority(self);
 
   // Color
   GdkRGBA rgba = errands_color_button_get_rgba(self->color);
