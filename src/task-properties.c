@@ -28,6 +28,7 @@ static void on_add_attachment_action_cb(GSimpleAction *action, GVariant *param, 
 static void on_clear_color_action_cb(GSimpleAction *action, GVariant *param, ErrandsTaskProperties *self);
 static void on_undo_description_action_cb(GSimpleAction *action, GVariant *param, ErrandsTaskProperties *self);
 static void on_priority_selected_cb(ErrandsTaskProperties *self); // Fork
+static void on_date_changed_cb(ErrandsTaskProperties *self);       // Fork
 
 static void on_tag_entry_activated_cb(ErrandsTaskProperties *self, AdwEntryRow *entry);
 static void on_description_changed_cb(GtkTextBuffer *buffer, ErrandsTaskProperties *self);
@@ -71,6 +72,7 @@ struct _ErrandsTaskProperties {
   GtkWidget *undo_btn;
 
   ErrandsTaskItem *item;
+  gboolean loading; // Fork: the widgets are being filled with the task's values
 };
 
 G_DEFINE_TYPE(ErrandsTaskProperties, errands_task_properties, ADW_TYPE_BIN)
@@ -126,6 +128,9 @@ static void errands_task_properties_init(ErrandsTaskProperties *self) {
 
   // Fork: apply the priority right away
   g_signal_connect_swapped(self->priority, "notify::selected", G_CALLBACK(on_priority_selected_cb), self);
+  // Fork: and the dates too
+  g_signal_connect_swapped(self->start_date_chooser, "changed", G_CALLBACK(on_date_changed_cb), self);
+  g_signal_connect_swapped(self->due_date_chooser, "changed", G_CALLBACK(on_date_changed_cb), self);
 }
 
 ErrandsTaskProperties *errands_task_properties_new() { return g_object_new(ERRANDS_TYPE_TASK_PROPERTIES, NULL); }
@@ -191,6 +196,7 @@ static inline void set_item(ErrandsTaskProperties *self, ErrandsTaskItem *item) 
   if (split_view) adw_overlay_split_view_set_show_sidebar(ADW_OVERLAY_SPLIT_VIEW(split_view), true);
 
   self->item = item;
+  self->loading = TRUE; // Fork: filling the widgets must not change the task
 
   // Text
   gtk_text_buffer_set_text(self->buffer, errands_task_item_get_title(item), -1);
@@ -209,6 +215,7 @@ static inline void set_item(ErrandsTaskProperties *self, ErrandsTaskItem *item) 
 
   // Priority
   adw_combo_row_set_selected(self->priority, priority_to_row(errands_task_item_get_priority(self->item)));
+  self->loading = FALSE; // Fork
 
   // Color
   const char *curr_color = errands_task_item_get_color(self->item);
@@ -321,9 +328,28 @@ static void set_color_recursive(ErrandsTaskItem *item, const char *color) {
   }
 }
 
+// Write the start and due dates chosen in the panel to the task, if they changed
+static void apply_dates(ErrandsTaskProperties *self) {
+  if (!self->item || self->loading) return;
+  icaltimetype new_sdt = errands_date_chooser_get_dt(self->start_date_chooser);
+  icaltimetype old_sdt = errands_task_item_get_dtstart(self->item);
+  if (!same_dt(new_sdt, old_sdt)) errands_task_item_set_dtstart(self->item, &new_sdt); // Also sorts the list again
+  icaltimetype new_ddt = errands_date_chooser_get_dt(self->due_date_chooser);
+  icaltimetype old_ddt = errands_task_item_get_dtend(self->item);
+  if (!same_dt(new_ddt, old_ddt)) errands_task_item_set_dtend(self->item, &new_ddt);
+  if (errands_task_item_is_due(self->item)) errands_sidebar_update_filter_rows();
+}
+
+// Fork: a date was chosen: apply it right away (list sorted by date and planning are updated)
+static void on_date_changed_cb(ErrandsTaskProperties *self) {
+  if (!self->item || self->loading) return;
+  apply_dates(self);
+  errands_planning_tasks_changed();
+}
+
 // Write the priority chosen in the combo to the task, if a different step was chosen
 static void apply_priority(ErrandsTaskProperties *self) {
-  if (!self->item) return;
+  if (!self->item || self->loading) return;
   guint priority = adw_combo_row_get_selected(self->priority);
   if (priority == GTK_INVALID_LIST_POSITION) return;
   if (priority != priority_to_row(errands_task_item_get_priority(self->item))) {
@@ -352,13 +378,9 @@ void errands_task_properties_close(ErrandsTaskProperties *self) {
   if (g_strcmp0(stripped, old_stripped) != 0) errands_task_item_set_title(self->item, stripped);
 
   // Date
+  apply_dates(self);
   icaltimetype new_sdt = errands_date_chooser_get_dt(self->start_date_chooser);
-  icaltimetype old_sdt = errands_task_item_get_dtstart(self->item);
-  if (!same_dt(new_sdt, old_sdt)) errands_task_item_set_dtstart(self->item, &new_sdt);
   icaltimetype new_ddt = errands_date_chooser_get_dt(self->due_date_chooser);
-  icaltimetype old_ddt = errands_task_item_get_dtend(self->item);
-  if (!same_dt(new_ddt, old_ddt)) errands_task_item_set_dtend(self->item, &new_ddt);
-  if (errands_task_item_is_due(self->item)) errands_sidebar_update_filter_rows();
 
   // Set rrule
   struct icalrecurrencetype *new_rrule = NULL;

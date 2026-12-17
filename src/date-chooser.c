@@ -75,6 +75,9 @@ static void errands_date_chooser_class_init(ErrandsDateChooserClass *class) {
 
   g_object_class_install_properties(object_class, N_PROPERTIES, obj_properties);
 
+  // Fork: emitted each time the chosen date or time changes (also while a task is being loaded)
+  g_signal_new("changed", G_TYPE_FROM_CLASS(class), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+
   gtk_widget_class_set_template_from_resource(GTK_WIDGET_CLASS(class), RESOURCE_PATH "/ui/date-chooser.ui");
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsDateChooser, reset_btn);
   gtk_widget_class_bind_template_child(GTK_WIDGET_CLASS(class), ErrandsDateChooser, date_popover);
@@ -97,6 +100,7 @@ static void errands_date_chooser_init(ErrandsDateChooser *self) {
 }
 
 static void update_title(ErrandsDateChooser *self) {
+  g_signal_emit_by_name(self, "changed"); // Fork
   if (icaltime_is_null_time(self->dt) || icaltime_is_null_date(self->dt)) {
     g_object_set(self, "subtitle", "", NULL);
     return;
