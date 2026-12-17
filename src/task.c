@@ -27,6 +27,7 @@ static GtkWidget *errands_task_tag_new(const char *tag);
 static void on_edit_action_cb(GSimpleAction *action, GVariant *param, ErrandsTask *self);
 static void on_copy_action_cb(GSimpleAction *action, GVariant *param, ErrandsTask *self);
 static void on_properties_action_cb(GSimpleAction *action, GVariant *param, ErrandsTask *self);
+static void on_menu_click_cb(GtkGestureClick *gesture, int n_press, double x, double y, ErrandsTask *self); // Fork
 static void on_notes_action_cb(GSimpleAction *action, GVariant *param, ErrandsTask *self);
 static void on_tags_action_cb(GSimpleAction *action, GVariant *param, ErrandsTask *self);
 static void on_cancel_action_cb(GSimpleAction *action, GVariant *param, ErrandsTask *self);
@@ -297,6 +298,12 @@ static void errands_task_init(ErrandsTask *self) {
   errands_add_action(self->ag, "export", on_export_action_cb, self, NULL);
   errands_add_action(self->ag, "move-up", on_move_up_action_cb, self, NULL);     // Fork
   errands_add_action(self->ag, "move-down", on_move_down_action_cb, self, NULL); // Fork
+
+  // Fork: secondary click (right click) on the task: small menu (properties, complete, cancel, delete)
+  GtkGesture *menu_click = gtk_gesture_click_new();
+  gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(menu_click), GDK_BUTTON_SECONDARY);
+  g_signal_connect(menu_click, "pressed", G_CALLBACK(on_menu_click_cb), self);
+  gtk_widget_add_controller(self->card, GTK_EVENT_CONTROLLER(menu_click));
   // Fork: hover buttons start hidden (invisible and not clickable, but keeping their space so nothing jumps)
   on_hover_leave_cb(self);
   GSimpleAction *add_task_action = errands_add_action(self->ag, "add-task", on_add_task_action_cb, self, NULL);
@@ -647,4 +654,67 @@ static void on_move_up_action_cb(GSimpleAction *action, GVariant *param, Errands
 
 static void on_move_down_action_cb(GSimpleAction *action, GVariant *param, ErrandsTask *self) {
   if (self->item) errands_task_list_move_task(state.main_window->task_list, self->item, 1);
+}
+
+// ---------- FORK: MENU OF THE SECONDARY CLICK ---------- //
+
+enum {
+  MENU_PROPERTIES,
+  MENU_COMPLETE,
+  MENU_CANCEL,
+  MENU_DELETE,
+};
+
+static void on_menu_item_clicked_cb(GtkButton *btn, ErrandsTask *self) {
+  GtkWidget *popover = gtk_widget_get_ancestor(GTK_WIDGET(btn), GTK_TYPE_POPOVER);
+  int action = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(btn), "menu-action"));
+  if (popover) gtk_popover_popdown(GTK_POPOVER(popover));
+  if (!self->item) return;
+  // Same as the existing actions of the task
+  switch (action) {
+  case MENU_PROPERTIES: on_properties_action_cb(NULL, NULL, self); break;
+  case MENU_COMPLETE: errands_task_item_set_completed(self->item, TRUE); break;
+  case MENU_CANCEL: errands_task_item_set_cancelled(self->item, TRUE); break;
+  case MENU_DELETE: on_delete_action_cb(NULL, NULL, self); break;
+  }
+}
+
+static GtkWidget *create_menu_item(ErrandsTask *self, int action, const char *icon, const char *label) {
+  GtkWidget *content = adw_button_content_new();
+  adw_button_content_set_icon_name(ADW_BUTTON_CONTENT(content), icon);
+  adw_button_content_set_label(ADW_BUTTON_CONTENT(content), label);
+  gtk_widget_set_halign(content, GTK_ALIGN_START);
+  GtkWidget *btn = gtk_button_new();
+  gtk_button_set_child(GTK_BUTTON(btn), content);
+  gtk_widget_add_css_class(btn, "flat");
+  g_object_set_data(G_OBJECT(btn), "menu-action", GINT_TO_POINTER(action));
+  g_signal_connect(btn, "clicked", G_CALLBACK(on_menu_item_clicked_cb), self);
+  return btn;
+}
+
+static void on_menu_click_cb(GtkGestureClick *gesture, int n_press, double x, double y, ErrandsTask *self) {
+  if (!self->item) return;
+  gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+  gboolean done = errands_task_item_get_completed(self->item) || errands_task_item_get_cancelled(self->item);
+
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  gtk_box_append(GTK_BOX(box), create_menu_item(self, MENU_PROPERTIES, "document-properties-symbolic", _("Properties")));
+  // Already completed or cancelled: nothing to complete or cancel
+  if (!done) {
+    gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+    gtk_box_append(GTK_BOX(box), create_menu_item(self, MENU_COMPLETE, "object-select-symbolic", _("Mark as Completed")));
+    gtk_box_append(GTK_BOX(box), create_menu_item(self, MENU_CANCEL, "errands-cancel-symbolic", _("Cancel Task")));
+  }
+  gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+  GtkWidget *delete_btn = create_menu_item(self, MENU_DELETE, "user-trash-symbolic", _("Delete"));
+  gtk_widget_add_css_class(delete_btn, "error");
+  gtk_box_append(GTK_BOX(box), delete_btn);
+
+  GtkWidget *card = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
+  GtkWidget *popover = gtk_popover_new();
+  gtk_popover_set_child(GTK_POPOVER(popover), box);
+  gtk_widget_set_parent(popover, card);
+  gtk_popover_set_pointing_to(GTK_POPOVER(popover), &(GdkRectangle){(int)x, (int)y, 1, 1});
+  g_signal_connect(popover, "closed", G_CALLBACK(gtk_widget_unparent), NULL);
+  gtk_popover_popup(GTK_POPOVER(popover));
 }
