@@ -392,12 +392,13 @@ static int sort_func(ErrandsTaskItem *a, ErrandsTaskItem *b, ErrandsTaskList *se
     result = icaltime_compare(creation_date_b, creation_date_a);
   } break;
   case SORT_TYPE_DUE_DATE: {
-    icaltimetype due_a = errands_task_item_get_dtend(asc_order ? b : a);
-    icaltimetype due_b = errands_task_item_get_dtend(asc_order ? a : b);
+    // Fork: descending = latest date first, ascending = earliest first. Tasks without date always last.
+    icaltimetype due_a = errands_task_item_get_dtend(a);
+    icaltimetype due_b = errands_task_item_get_dtend(b);
     bool null_a = icaltime_is_null_time(due_a);
     bool null_b = icaltime_is_null_time(due_b);
     if (null_a != null_b) result = null_a - null_b;
-    else if (!null_a) result = icaltime_compare(due_a, due_b);
+    else if (!null_a) result = asc_order ? icaltime_compare(due_a, due_b) : icaltime_compare(due_b, due_a);
   } break;
   case SORT_TYPE_PRIORITY: {
     // Fork: iCalendar priority is 1 (highest) to 9 (lowest), 0 means "no priority".
@@ -410,12 +411,13 @@ static int sort_func(ErrandsTaskItem *a, ErrandsTaskItem *b, ErrandsTaskList *se
     else if (!none_a) result = asc_order ? prio_b - prio_a : prio_a - prio_b;
   } break;
   case SORT_TYPE_START_DATE: {
-    icaltimetype start_a = errands_task_item_get_dtstart(asc_order ? b : a);
-    icaltimetype start_b = errands_task_item_get_dtstart(asc_order ? a : b);
+    // Fork: descending = latest date first, ascending = earliest first. Tasks without date always last.
+    icaltimetype start_a = errands_task_item_get_dtstart(a);
+    icaltimetype start_b = errands_task_item_get_dtstart(b);
     bool null_a = icaltime_is_null_time(start_a);
     bool null_b = icaltime_is_null_time(start_b);
     if (null_a != null_b) result = null_a - null_b;
-    else if (!null_a) result = icaltime_compare(start_a, start_b);
+    else if (!null_a) result = asc_order ? icaltime_compare(start_a, start_b) : icaltime_compare(start_b, start_a);
   } break;
   default: break;
   }
