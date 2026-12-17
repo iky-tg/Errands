@@ -972,6 +972,9 @@ msgstr "Toutes les listes"
 msgid "Mark as Completed"
 msgstr "Marquer comme terminée"
 
+msgid "Cancel Task"
+msgstr "Annuler la tâche"
+
 msgid "Drag to change the start date"
 msgstr "Glisser pour changer la date de début"
 

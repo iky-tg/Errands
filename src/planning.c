@@ -8,6 +8,9 @@
 #include "state.h"
 #include "task-item.h"
 #include "task-list-item.h"
+#include "sidebar.h"
+#include "task-list.h"
+#include "window.h"
 
 #include <adwaita.h>
 #include <glib/gi18n.h>
@@ -298,7 +301,7 @@ static GtkWidget *create_task_bar(ErrandsPlanning *self, PlanningEntry *e, gbool
   g_object_set_data_full(G_OBJECT(bar), "item", g_object_ref(e->item), g_object_unref);
   g_signal_connect(bar, "clicked", G_CALLBACK(on_bar_clicked_cb), self);
 
-  // Fork (issue #5): secondary click (right click): small menu to complete the task
+  // Fork (issue #5): secondary click (right click): menu to open, complete, cancel or delete the task
   GtkGesture *menu_click = gtk_gesture_click_new();
   gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(menu_click), GDK_BUTTON_SECONDARY);
   g_signal_connect(menu_click, "pressed", G_CALLBACK(on_bar_menu_cb), self);
@@ -537,20 +540,65 @@ static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self) {
   if (item) errands_task_properties_show_properties(self->external_properties ? self->external_properties : self->properties, item);
 }
 
-// Fork (issue #5): "Mark as completed" chosen in the menu of a bar
-static void on_complete_clicked_cb(GtkButton *btn, ErrandsPlanning *self) {
+// Fork (issue #5): actions of the menu opened by a secondary click on a bar
+enum {
+  MENU_PROPERTIES, // Open the task properties (same as a click on the bar)
+  MENU_COMPLETE,   // Mark the task as completed
+  MENU_CANCEL,     // Mark the task as cancelled
+  MENU_DELETE,     // Delete the task
+};
+
+static void on_menu_item_clicked_cb(GtkButton *btn, ErrandsPlanning *self) {
   GtkWidget *popover = gtk_widget_get_ancestor(GTK_WIDGET(btn), GTK_TYPE_POPOVER);
-  g_autoptr(ErrandsTaskItem) item = g_object_get_data(G_OBJECT(btn), "item");
-  if (item) {
-    g_object_ref(item);
+  int action = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(btn), "menu-action"));
+  ErrandsTaskItem *data_item = g_object_get_data(G_OBJECT(btn), "item");
+  // Keep the task alive: closing the menu destroys this button (and its reference)
+  g_autoptr(ErrandsTaskItem) item = data_item ? g_object_ref(data_item) : NULL;
+  if (popover) gtk_popover_popdown(GTK_POPOVER(popover));
+  if (!item) return;
+
+  switch (action) {
+  case MENU_PROPERTIES:
+    errands_task_properties_show_properties(self->external_properties ? self->external_properties : self->properties,
+                                            item);
+    return;
+  case MENU_COMPLETE:
     g_message("Planning: Complete task '%s'", errands_task_item_get_uid(item));
     // Same as ticking the task in the list: sub-tasks are completed too, the task is saved
     errands_task_item_set_completed(item, TRUE);
-    // Completed tasks are not planned anymore: redraw without it
-    errands_planning_tasks_changed();
+    break;
+  case MENU_CANCEL:
+    g_message("Planning: Cancel task '%s'", errands_task_item_get_uid(item));
+    errands_task_item_set_cancelled(item, TRUE);
+    break;
+  case MENU_DELETE: {
+    // Same as "Delete" in the menu of the task in the list
+    g_message("Planning: Delete task '%s'", errands_task_item_get_uid(item));
+    ErrandsTaskListItem *list = errands_task_item_get_list(item);
+    g_autofree char *list_uid = list ? g_strdup(list->uid) : NULL;
+    errands_task_item_delete(item, ERRANDS_DELETION_FILTER_ANY);
+    errands_sidebar_update_filter_rows();
+    if (list_uid) errands_sidebar_task_list_update_counter(list_uid);
+    if (state.main_window) errands_task_list_update(state.main_window->task_list);
+  } break;
   }
-  // Last: closing the menu destroys this button
-  if (popover) gtk_popover_popdown(GTK_POPOVER(popover));
+  // Completed, cancelled and deleted tasks are not planned anymore: redraw without it
+  errands_planning_tasks_changed();
+}
+
+static GtkWidget *create_menu_item(ErrandsPlanning *self, ErrandsTaskItem *item, int action, const char *icon,
+                                   const char *label) {
+  GtkWidget *content = adw_button_content_new();
+  adw_button_content_set_icon_name(ADW_BUTTON_CONTENT(content), icon);
+  adw_button_content_set_label(ADW_BUTTON_CONTENT(content), label);
+  gtk_widget_set_halign(content, GTK_ALIGN_START);
+  GtkWidget *btn = gtk_button_new();
+  gtk_button_set_child(GTK_BUTTON(btn), content);
+  gtk_widget_add_css_class(btn, "flat");
+  g_object_set_data(G_OBJECT(btn), "menu-action", GINT_TO_POINTER(action));
+  g_object_set_data_full(G_OBJECT(btn), "item", g_object_ref(item), g_object_unref);
+  g_signal_connect(btn, "clicked", G_CALLBACK(on_menu_item_clicked_cb), self);
+  return btn;
 }
 
 // Fork (issue #5): secondary click on a bar: show a small menu next to it
@@ -560,18 +608,18 @@ static void on_bar_menu_cb(GtkGestureClick *gesture, int n_press, double x, doub
   if (!item) return;
   gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
 
-  GtkWidget *btn = gtk_button_new();
-  GtkWidget *content = adw_button_content_new();
-  adw_button_content_set_icon_name(ADW_BUTTON_CONTENT(content), "object-select-symbolic");
-  adw_button_content_set_label(ADW_BUTTON_CONTENT(content), _("Mark as Completed"));
-  gtk_button_set_child(GTK_BUTTON(btn), content);
-  gtk_widget_add_css_class(btn, "flat");
-  g_object_set_data_full(G_OBJECT(btn), "item", g_object_ref(item), g_object_unref);
-  g_signal_connect(btn, "clicked", G_CALLBACK(on_complete_clicked_cb), self);
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  gtk_box_append(GTK_BOX(box), create_menu_item(self, item, MENU_PROPERTIES, "document-properties-symbolic", _("Properties")));
+  gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+  gtk_box_append(GTK_BOX(box), create_menu_item(self, item, MENU_COMPLETE, "object-select-symbolic", _("Mark as Completed")));
+  gtk_box_append(GTK_BOX(box), create_menu_item(self, item, MENU_CANCEL, "errands-cancel-symbolic", _("Cancel Task")));
+  gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+  GtkWidget *delete_btn = create_menu_item(self, item, MENU_DELETE, "user-trash-symbolic", _("Delete"));
+  gtk_widget_add_css_class(delete_btn, "error");
+  gtk_box_append(GTK_BOX(box), delete_btn);
 
   GtkWidget *popover = gtk_popover_new();
-  gtk_popover_set_child(GTK_POPOVER(popover), btn);
-  gtk_popover_set_has_arrow(GTK_POPOVER(popover), TRUE);
+  gtk_popover_set_child(GTK_POPOVER(popover), box);
   gtk_widget_set_parent(popover, bar);
   gtk_popover_set_pointing_to(GTK_POPOVER(popover), &(GdkRectangle){(int)x, (int)y, 1, 1});
   // Remove the popover once closed (the bar may be rebuilt meanwhile)
