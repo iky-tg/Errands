@@ -676,7 +676,22 @@ static gboolean on_drop_cb(GtkDropTarget *target, const GValue *value, double x,
   if (!self->drag_day) {
     guint32 first = ical_to_julian(errands_task_item_get_dtstart(item));
     if (!first) first = ical_to_julian(errands_task_item_get_dtend(item));
-    if (!first) return FALSE;
+    if (!first) {
+      // Fork (issue #4): task without any date: it is planned on the day where it is dropped
+      // (start and due date = that day, day only, no time)
+      GDate d;
+      g_date_clear(&d, 1);
+      g_date_set_julian(&d, day);
+      icaltimetype date = icaltime_null_date();
+      date.year = g_date_get_year(&d);
+      date.month = g_date_get_month(&d);
+      date.day = g_date_get_day(&d);
+      g_message("Planning: Plan task '%s' on a day", errands_task_item_get_uid(item));
+      errands_task_item_set_dtstart(item, &date);
+      errands_task_item_set_dtend(item, &date);
+      g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, refresh_idle_cb, g_object_ref(self), g_object_unref);
+      return TRUE;
+    }
     self->drag_day = first;
   }
   int delta = (int)day - (int)self->drag_day;
