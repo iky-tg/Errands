@@ -65,6 +65,13 @@ template $ErrandsPlanning: Adw.BreakpointBin {
         hexpand: true;
       }
 
+      // Issue #8: show the task list below the planning
+      ToggleButton tasks_btn {
+        icon-name: "errands-list-symbolic";
+        tooltip-text: _("Show / Hide Task List");
+        toggled => $on_tasks_toggled_cb(template);
+      }
+
       DropDown list_dropdown {
         tooltip-text: _("Task List");
         notify::selected => $on_list_selected_cb(template);

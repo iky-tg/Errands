@@ -15,6 +15,7 @@ struct _ErrandsPlanning {
   AdwBreakpointBin parent_instance;
   GtkWidget *sidebar_btn;
   AdwWindowTitle *title;
+  GtkWidget *tasks_btn; // Issue #8: show / hide the task list below the planning
   GtkWidget *list_dropdown;
   GtkWidget *week_btn;
   GtkWidget *month_btn;
@@ -37,6 +38,8 @@ struct _ErrandsPlanning {
   GtkWidget *header_bar;                   // Hidden when the planning is shown above the task list
   ErrandsTaskProperties *external_properties; // Fork: properties panel used instead of ours (split view)
   guint refresh_id;                        // Pending refresh after tasks changed
+  gboolean split_from_page;                // Issue #8: split view opened from the planning page: both parts show the same list
+  gboolean updating_tasks_btn;
   gboolean dirty;                          // Tasks changed while hidden: refresh when shown again
 };
 
@@ -46,5 +49,8 @@ void errands_planning_show(ErrandsPlanning *self);
 void errands_planning_refresh(ErrandsPlanning *self);
 // Fork: planning shown above the task list: no header bar, tasks open in `properties`
 void errands_planning_set_embedded(ErrandsPlanning *self, ErrandsTaskProperties *properties);
+// Issue #8: close the split view opened from the planning page (does nothing if it isn't open).
+// The planning page keeps the week / month that was shown.
+void errands_planning_close_split(void);
 // Fork: tasks were changed or saved somewhere: redraw the visible plannings (a bit later)
 void errands_planning_tasks_changed(void);

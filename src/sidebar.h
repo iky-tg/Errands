@@ -26,6 +26,8 @@ struct _ErrandsSidebar {
 ErrandsSidebar *errands_sidebar_new(void);
 void errands_sidebar_update_filter_rows(void);
 void errands_sidebar_select_last_opened_page(void);
+// Issue #8: select `list` (NULL: All Tasks) in the sidebar, without opening it again
+void errands_sidebar_select_shown_list(ErrandsTaskListItem *list);
 void errands_sidebar_task_list_update_counter(const char *uid);
 void errands_sidebar_delete_list(const char *uid);
 void errands_sidebar_toggle_sync_indicator(gboolean on);

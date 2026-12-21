@@ -36,6 +36,7 @@ static void on_next_clicked_cb(ErrandsPlanning *self);
 static void on_today_clicked_cb(ErrandsPlanning *self);
 static void on_view_toggled_cb(ErrandsPlanning *self, GtkToggleButton *btn);
 static void on_list_selected_cb(ErrandsPlanning *self);
+static void on_tasks_toggled_cb(ErrandsPlanning *self, GtkToggleButton *btn);
 static void on_properties_toggled_cb(ErrandsPlanning *self);
 static void on_map_cb(ErrandsPlanning *self);
 static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self);
@@ -74,6 +75,7 @@ static void errands_planning_class_init(ErrandsPlanningClass *class) {
   gtk_widget_class_set_template_from_resource(wc, RESOURCE_PATH "/ui/planning.ui");
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, sidebar_btn);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, title);
+  gtk_widget_class_bind_template_child(wc, ErrandsPlanning, tasks_btn);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, list_dropdown);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, week_btn);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, month_btn);
@@ -87,6 +89,7 @@ static void errands_planning_class_init(ErrandsPlanningClass *class) {
   gtk_widget_class_bind_template_callback(wc, on_today_clicked_cb);
   gtk_widget_class_bind_template_callback(wc, on_view_toggled_cb);
   gtk_widget_class_bind_template_callback(wc, on_list_selected_cb);
+  gtk_widget_class_bind_template_callback(wc, on_tasks_toggled_cb);
   gtk_widget_class_bind_template_callback(wc, on_properties_toggled_cb);
 }
 
@@ -461,7 +464,71 @@ void errands_planning_refresh(ErrandsPlanning *self) {
 
 void errands_planning_set_embedded(ErrandsPlanning *self, ErrandsTaskProperties *properties) {
   gtk_widget_set_visible(self->header_bar, FALSE);
+  gtk_widget_set_visible(self->tasks_btn, FALSE); // Only useful in the split view opened from the planning page
   self->external_properties = properties;
+}
+
+// ---------- ISSUE #8: TASK LIST BELOW THE PLANNING ---------- //
+
+// The split view already exists on the task list page (planning at the top, tasks at the bottom).
+// The button of the planning page opens that one, and brings back the planning page when pressed again.
+
+static void set_tasks_btn(ErrandsPlanning *self, gboolean active) {
+  self->updating_tasks_btn = TRUE;
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(self->tasks_btn), active);
+  self->updating_tasks_btn = FALSE;
+}
+
+// Show the list chosen in the dropdown (or all the tasks) below the planning
+static void show_chosen_list(ErrandsPlanning *self) {
+  ErrandsTaskList *task_list = state.main_window->task_list;
+  guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(self->list_dropdown));
+  const char *uid = selected < self->list_uids->len ? g_ptr_array_index(self->list_uids, selected) : NULL;
+  ErrandsTaskListItem *list = errands_sidebar_find_list(uid);
+  adw_overlay_split_view_set_show_sidebar(task_list->overlay_split_view, FALSE);
+  if (list) errands_task_list_show_task_list(task_list, list);
+  else errands_task_list_show_all_tasks(task_list);
+}
+
+static void open_split(ErrandsPlanning *page) {
+  ErrandsTaskList *task_list = state.main_window->task_list;
+  ErrandsPlanning *split = ERRANDS_PLANNING(task_list->split_planning);
+  g_message("Planning: Show task list");
+  adw_overlay_split_view_set_show_sidebar(page->overlay_split_view, FALSE);
+  split->anchor = page->anchor; // Same week / month
+  split->split_from_page = TRUE;
+  gtk_widget_set_visible(split->tasks_btn, TRUE);
+  set_tasks_btn(split, TRUE);
+  show_chosen_list(page);
+  gtk_stack_set_visible_child_name(state.main_window->content_stack, "tasks");
+  GtkToggleButton *planning_btn = GTK_TOGGLE_BUTTON(task_list->planning_btn);
+  if (gtk_toggle_button_get_active(planning_btn)) errands_planning_show(split);
+  else gtk_toggle_button_set_active(planning_btn, TRUE); // Shows the planning
+}
+
+void errands_planning_close_split(void) {
+  ErrandsTaskList *task_list = state.main_window->task_list;
+  ErrandsPlanning *split = ERRANDS_PLANNING(task_list->split_planning);
+  if (!split->split_from_page) return;
+  split->split_from_page = FALSE;
+  state.main_window->planning->anchor = split->anchor;
+  gtk_widget_set_visible(split->tasks_btn, FALSE);
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(task_list->planning_btn), FALSE);
+}
+
+static void on_tasks_toggled_cb(ErrandsPlanning *self, GtkToggleButton *btn) {
+  if (self->updating_tasks_btn || !state.main_window) return;
+  if (!self->external_properties) {
+    set_tasks_btn(self, FALSE); // This page is hidden now: ready for the next time
+    open_split(self);
+    return;
+  }
+  // Pressed in the split view: back to the planning page
+  g_message("Planning: Hide task list");
+  adw_overlay_split_view_set_show_sidebar(state.main_window->task_list->overlay_split_view, FALSE);
+  errands_planning_close_split();
+  gtk_stack_set_visible_child_name(state.main_window->content_stack, "planning");
+  errands_planning_show(state.main_window->planning);
 }
 
 static gboolean delayed_refresh_cb(gpointer data) {
@@ -825,5 +892,6 @@ static void on_list_selected_cb(ErrandsPlanning *self) {
   guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(self->list_dropdown));
   const char *uid = selected < self->list_uids->len ? g_ptr_array_index(self->list_uids, selected) : NULL;
   errands_settings_set_planning_list_uid(state.settings, uid ? uid : "");
+  if (self->split_from_page) show_chosen_list(self); // Issue #8: the tasks below follow the choice
   errands_planning_refresh(self);
 }

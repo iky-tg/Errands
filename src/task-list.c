@@ -1138,10 +1138,19 @@ static void on_planning_toggled_cb(ErrandsTaskList *self, GtkToggleButton *btn) 
   gboolean active = gtk_toggle_button_get_active(btn);
   g_message("Task List: %s planning", active ? "Show" : "Hide");
   gtk_widget_set_visible(self->split_planning, active);
-  if (!active) return;
+  if (!active) {
+    // Issue #8: opened from the planning page, and only the tasks are kept: select their list in the sidebar
+    if (ERRANDS_PLANNING(self->split_planning)->split_from_page) {
+      errands_planning_close_split();
+      errands_sidebar_select_shown_list(self->item);
+    }
+    return;
+  }
   errands_planning_show(ERRANDS_PLANNING(self->split_planning));
   // Half of the height for each part (the separator can then be moved by hand)
   int height = gtk_widget_get_height(GTK_WIDGET(self->tasks_paned));
+  // Issue #8: this page was never shown yet: use the height of the page it replaces
+  if (height <= 0) height = gtk_widget_get_height(GTK_WIDGET(state.main_window->content_stack));
   if (height > 0) gtk_paned_set_position(self->tasks_paned, height / 2);
 }
 

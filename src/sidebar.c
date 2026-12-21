@@ -176,6 +176,18 @@ void errands_sidebar_select_last_opened_page(void) {
   g_signal_emit_by_name(self->sidebar, "activated", idx, NULL);
 }
 
+void errands_sidebar_select_shown_list(ErrandsTaskListItem *list) {
+  if (!self) return;
+  if (adw_navigation_split_view_get_collapsed(state.main_window->split_view)) return; // Nothing is selected then
+  guint idx = 0;
+  if (list) {
+    if (!g_list_store_find(task_lists_model, list, &idx)) return;
+    idx += SIDEBAR_FIRST_LIST_INDEX;
+    errands_settings_set_last_list_uid(state.settings, list->uid);
+  }
+  adw_sidebar_set_selected(ADW_SIDEBAR(self->sidebar), idx);
+}
+
 void errands_sidebar_update_filter_rows(void) {
   if (!self) return;
   bool show_completed = errands_settings_get_show_completed(state.settings);
@@ -274,6 +286,7 @@ static void on_switch_list_next_action_cb(GSimpleAction *action, GVariant *param
 
 static void on_sidebar_activated_cb(AdwSidebar *self, guint index, gpointer user_data) {
   ErrandsTaskList *task_list = state.main_window->task_list;
+  errands_planning_close_split(); // Issue #8
   // Fork: show the planning page or the task list page
   gtk_stack_set_visible_child_name(state.main_window->content_stack, index == SIDEBAR_PLANNING_INDEX ? "planning" : "tasks");
   if (index == 0) errands_task_list_show_all_tasks(task_list);

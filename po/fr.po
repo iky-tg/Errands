@@ -951,6 +951,9 @@ msgstr "Basé sur Errands de Vlad Krupinskii"
 msgid "Planning"
 msgstr "Planning"
 
+msgid "Show / Hide Task List"
+msgstr "Afficher / masquer la liste des tâches"
+
 msgid "Planning of Scheduled Tasks"
 msgstr "Planning des tâches planifiées"
 
