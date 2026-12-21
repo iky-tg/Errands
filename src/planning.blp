@@ -106,7 +106,7 @@ template $ErrandsPlanning: Adw.BreakpointBin {
         Box weekdays_box {
           homogeneous: true;
           margin-start: 6;
-          margin-end: 6;
+          margin-end: 22; // Same as weeks_box, to stay aligned with the days
           margin-top: 6;
         }
 
@@ -117,7 +117,7 @@ template $ErrandsPlanning: Adw.BreakpointBin {
           child: Box weeks_box {
             orientation: vertical;
             margin-start: 6;
-            margin-end: 6;
+            margin-end: 22; // Issue #7: room for the scrollbar, so it never covers the end of the tasks
             margin-bottom: 6;
           };
         }
