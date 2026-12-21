@@ -4,6 +4,7 @@
   "runtime-version": "51",
   "sdk": "org.gnome.Sdk",
   "command": "errands",
+  "separate-locales": false,
   "finish-args": [
     "--device=dri",
     "--socket=wayland",
