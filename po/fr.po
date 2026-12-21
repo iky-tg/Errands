@@ -975,6 +975,9 @@ msgstr "Toutes les listes"
 msgid "Mark as Completed"
 msgstr "Marquer comme terminée"
 
+msgid "Unschedule"
+msgstr "Annuler la programmation"
+
 msgid "Cancel Task"
 msgstr "Annuler la tâche"
 

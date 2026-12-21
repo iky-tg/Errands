@@ -231,3 +231,28 @@ splitbutton > menubutton > button > arrow {
 .planning-handle:hover {
     background-color: alpha(currentColor, 0.3);
 }
+
+/* Issue #6: arrows shown while a task is dragged, to change the month (or week) */
+.planning-arrow {
+    min-width: 44px;
+    min-height: 72px;
+    -gtk-icon-size: 24px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background-color: var(--popover-bg-color);
+    color: var(--popover-fg-color);
+}
+
+/* Fills from bottom to top. Same duration as ARROW_DELAY_MS in planning.c */
+@keyframes planning-arrow-fill {
+    from { background-size: 100% 1%; }
+    to { background-size: 100% 100%; }
+}
+
+.planning-arrow-hover {
+    border-color: var(--accent-bg-color);
+    background-image: image(alpha(var(--accent-bg-color), 0.45));
+    background-repeat: no-repeat;
+    background-position: bottom;
+    animation: planning-arrow-fill 800ms linear infinite;
+}

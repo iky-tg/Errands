@@ -46,6 +46,7 @@ static void on_drag_begin_cb(GtkDragSource *source, GdkDrag *drag, ErrandsPlanni
 static void on_drag_end_cb(GtkDragSource *source, GdkDrag *drag, gboolean delete_data, ErrandsPlanning *self);
 static GdkDragAction on_drop_motion_cb(GtkDropTarget *target, double x, double y, ErrandsPlanning *self);
 static void on_drop_leave_cb(GtkDropTarget *target, ErrandsPlanning *self);
+static void setup_arrows(ErrandsPlanning *self);
 static gboolean on_drop_cb(GtkDropTarget *target, const GValue *value, double x, double y, ErrandsPlanning *self);
 
 // ---------- WIDGET TEMPLATE ---------- //
@@ -59,6 +60,7 @@ static void dispose(GObject *gobject) {
   ErrandsPlanning *self = ERRANDS_PLANNING(gobject);
   instances = g_slist_remove(instances, self);
   g_clear_handle_id(&self->refresh_id, g_source_remove);
+  g_clear_handle_id(&self->arrow_timeout_id, g_source_remove);
   if (self->css_provider) {
     gtk_style_context_remove_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(self->css_provider));
     g_clear_object(&self->css_provider);
@@ -81,6 +83,9 @@ static void errands_planning_class_init(ErrandsPlanningClass *class) {
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, month_btn);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, weekdays_box);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, weeks_box);
+  gtk_widget_class_bind_template_child(wc, ErrandsPlanning, weeks_overlay);
+  gtk_widget_class_bind_template_child(wc, ErrandsPlanning, prev_arrow);
+  gtk_widget_class_bind_template_child(wc, ErrandsPlanning, next_arrow);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, overlay_split_view);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, properties);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, header_bar);
@@ -114,6 +119,7 @@ static void errands_planning_init(ErrandsPlanning *self) {
     g_date_add_days(&d, 1);
   }
 
+  setup_arrows(self);
   self->css_provider = gtk_css_provider_new();
   gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(self->css_provider),
                                              GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
@@ -610,6 +616,7 @@ static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self) {
 // Fork (issue #5): actions of the menu opened by a secondary click on a bar
 enum {
   MENU_PROPERTIES, // Open the task properties (same as a click on the bar)
+  MENU_UNSCHEDULE, // Remove the dates: the task stays in its list but leaves the planning
   MENU_COMPLETE,   // Mark the task as completed
   MENU_CANCEL,     // Mark the task as cancelled
   MENU_DELETE,     // Delete the task
@@ -629,6 +636,15 @@ static void on_menu_item_clicked_cb(GtkButton *btn, ErrandsPlanning *self) {
     errands_task_properties_show_properties(self->external_properties ? self->external_properties : self->properties,
                                             item);
     return;
+  case MENU_UNSCHEDULE: {
+    g_message("Planning: Unschedule task '%s'", errands_task_item_get_uid(item));
+    icaltimetype none = icaltime_null_time();
+    // A repeating task needs a date: the repetition goes too. First, because changing a date saves the task
+    errands_task_item_set_rrule(item, NULL);
+    errands_task_item_set_dtstart(item, &none);
+    errands_task_item_set_dtend(item, &none);
+    errands_sidebar_update_filter_rows(); // "Today" counter
+  } break;
   case MENU_COMPLETE:
     g_message("Planning: Complete task '%s'", errands_task_item_get_uid(item));
     // Same as ticking the task in the list: sub-tasks are completed too, the task is saved
@@ -649,7 +665,7 @@ static void on_menu_item_clicked_cb(GtkButton *btn, ErrandsPlanning *self) {
     if (state.main_window) errands_task_list_update(state.main_window->task_list);
   } break;
   }
-  // Completed, cancelled and deleted tasks are not planned anymore: redraw without it
+  // Unscheduled, completed, cancelled and deleted tasks are not planned anymore: redraw without it
   errands_planning_tasks_changed();
 }
 
@@ -677,6 +693,7 @@ static void on_bar_menu_cb(GtkGestureClick *gesture, int n_press, double x, doub
 
   GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
   gtk_box_append(GTK_BOX(box), create_menu_item(self, item, MENU_PROPERTIES, "document-properties-symbolic", _("Properties")));
+  gtk_box_append(GTK_BOX(box), create_menu_item(self, item, MENU_UNSCHEDULE, "errands-calendar-symbolic", _("Unschedule")));
   gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
   gtk_box_append(GTK_BOX(box), create_menu_item(self, item, MENU_COMPLETE, "object-select-symbolic", _("Mark as Completed")));
   gtk_box_append(GTK_BOX(box), create_menu_item(self, item, MENU_CANCEL, "errands-cancel-symbolic", _("Cancel Task")));
@@ -750,11 +767,69 @@ static void set_preview(ErrandsPlanning *self, guint32 from, guint32 to) {
     }
 }
 
+// ---------- ISSUE #6: ARROWS TO CHANGE THE MONTH (OR WEEK) WHILE DRAGGING ---------- //
+
+// Time to wait on an arrow. Same duration as the "planning-arrow-fill" animation in style.css
+#define ARROW_DELAY_MS 800
+
+static void stop_arrows(ErrandsPlanning *self) {
+  g_clear_handle_id(&self->arrow_timeout_id, g_source_remove);
+  gtk_widget_remove_css_class(self->prev_arrow, "planning-arrow-hover");
+  gtk_widget_remove_css_class(self->next_arrow, "planning-arrow-hover");
+}
+
+static void show_arrows(ErrandsPlanning *self, gboolean show) {
+  if (!show) stop_arrows(self);
+  gtk_widget_set_visible(self->prev_arrow, show);
+  gtk_widget_set_visible(self->next_arrow, show);
+}
+
+// The calendar is rebuilt while dragging: GTK keeps the drag alive without the original bar
+static gboolean arrow_timeout_cb(gpointer data) {
+  ErrandsPlanning *self = ERRANDS_PLANNING(data);
+  move_anchor(self, self->arrow_direction);
+  return G_SOURCE_CONTINUE; // Still on the arrow: change again after the same time
+}
+
+static void on_arrow_enter_cb(GtkDropControllerMotion *motion, double x, double y, ErrandsPlanning *self) {
+  GtkWidget *arrow = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(motion));
+  stop_arrows(self);
+  self->arrow_direction = arrow == self->prev_arrow ? -1 : 1;
+  gtk_widget_add_css_class(arrow, "planning-arrow-hover");
+  self->arrow_timeout_id = g_timeout_add(ARROW_DELAY_MS, arrow_timeout_cb, self);
+}
+
+static void on_arrow_leave_cb(GtkDropControllerMotion *motion, ErrandsPlanning *self) { stop_arrows(self); }
+
+// Something is dragged over the calendar: show the arrows if it is a task
+static void on_calendar_enter_cb(GtkDropControllerMotion *motion, double x, double y, ErrandsPlanning *self) {
+  GdkDrop *drop = gtk_drop_controller_motion_get_drop(motion);
+  if (drop && gdk_content_formats_contain_gtype(gdk_drop_get_formats(drop), ERRANDS_TYPE_TASK_ITEM)) show_arrows(self, TRUE);
+}
+
+static void on_calendar_leave_cb(GtkDropControllerMotion *motion, ErrandsPlanning *self) { show_arrows(self, FALSE); }
+
+static void setup_arrows(ErrandsPlanning *self) {
+  GtkEventController *calendar = gtk_drop_controller_motion_new();
+  g_signal_connect(calendar, "enter", G_CALLBACK(on_calendar_enter_cb), self);
+  g_signal_connect(calendar, "leave", G_CALLBACK(on_calendar_leave_cb), self);
+  gtk_widget_add_controller(self->weeks_overlay, calendar);
+  GtkWidget *arrows[] = {self->prev_arrow, self->next_arrow};
+  for (int i = 0; i < 2; i++) {
+    GtkEventController *motion = gtk_drop_controller_motion_new();
+    g_signal_connect(motion, "enter", G_CALLBACK(on_arrow_enter_cb), self);
+    g_signal_connect(motion, "leave", G_CALLBACK(on_arrow_leave_cb), self);
+    gtk_widget_add_controller(arrows[i], motion);
+  }
+}
+
 static void on_drag_begin_cb(GtkDragSource *source, GdkDrag *drag, ErrandsPlanning *self) {
   GtkWidget *bar = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
   if (self->drag_mode == DRAG_MOVE) {
     // Moving: the bar follows the pointer
-    g_autoptr(GdkPaintable) icon = gtk_widget_paintable_new(bar);
+    // Issue #6: fixed image, because the bar disappears if the month changes while dragging
+    g_autoptr(GdkPaintable) live = gtk_widget_paintable_new(bar);
+    g_autoptr(GdkPaintable) icon = gdk_paintable_get_current_image(live);
     gtk_drag_source_set_icon(source, icon, 10, 10);
   } else {
     // Stretching: only a small arrow follows the pointer, the highlighted days show the new length
@@ -770,6 +845,7 @@ static void on_drag_end_cb(GtkDragSource *source, GdkDrag *drag, gboolean delete
   self->drag_mode = DRAG_MOVE;
   self->drag_task_start = self->drag_task_end = 0;
   set_preview(self, 0, 0);
+  show_arrows(self, FALSE);
 }
 
 // Put `date` on `day` (julian), keeping its time. If the task has no such date yet,
@@ -823,6 +899,7 @@ static gboolean refresh_idle_cb(gpointer data) {
 
 static gboolean on_drop_cb(GtkDropTarget *target, const GValue *value, double x, double y, ErrandsPlanning *self) {
   set_preview(self, 0, 0);
+  show_arrows(self, FALSE);
   if (!G_VALUE_HOLDS(value, ERRANDS_TYPE_TASK_ITEM)) return FALSE;
   ErrandsTaskItem *item = g_value_get_object(value);
   GtkWidget *grid = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));

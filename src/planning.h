@@ -21,6 +21,9 @@ struct _ErrandsPlanning {
   GtkWidget *month_btn;
   GtkWidget *weekdays_box;
   GtkWidget *weeks_box;
+  GtkWidget *weeks_overlay;
+  GtkWidget *prev_arrow; // Issue #6: shown while a task is dragged, to change the month (or week)
+  GtkWidget *next_arrow;
   AdwOverlaySplitView *overlay_split_view;
   ErrandsTaskProperties *properties;
 
@@ -37,6 +40,8 @@ struct _ErrandsPlanning {
   guint32 preview_to;
   GtkWidget *header_bar;                   // Hidden when the planning is shown above the task list
   ErrandsTaskProperties *external_properties; // Fork: properties panel used instead of ours (split view)
+  guint arrow_timeout_id;                  // Issue #6: the pointer waits on an arrow
+  int arrow_direction;                     // -1: previous, 1: next
   guint refresh_id;                        // Pending refresh after tasks changed
   gboolean split_from_page;                // Issue #8: split view opened from the planning page: both parts show the same list
   gboolean updating_tasks_btn;

@@ -107,26 +107,55 @@ template $ErrandsPlanning: Adw.BreakpointBin {
       // Properties of the clicked task
       sidebar: $ErrandsTaskProperties properties {};
 
-      content: Box {
-        orientation: vertical;
+      // Issue #6: while a task is dragged, an arrow on each side changes the month (or week)
+      content: Overlay weeks_overlay {
+        child: Box {
+          orientation: vertical;
 
-        Box weekdays_box {
-          homogeneous: true;
-          margin-start: 6;
-          margin-end: 22; // Same as weeks_box, to stay aligned with the days
-          margin-top: 6;
+          Box weekdays_box {
+            homogeneous: true;
+            margin-start: 6;
+            margin-end: 22; // Same as weeks_box, to stay aligned with the days
+            margin-top: 6;
+          }
+
+          ScrolledWindow {
+            vexpand: true;
+            hscrollbar-policy: never;
+
+            child: Box weeks_box {
+              orientation: vertical;
+              margin-start: 6;
+              margin-end: 22; // Issue #7: room for the scrollbar, so it never covers the end of the tasks
+              margin-bottom: 6;
+            };
+          }
+        };
+
+        [overlay]
+        Image prev_arrow {
+          icon-name: "go-previous-symbolic";
+          halign: start;
+          valign: center;
+          margin-start: 10;
+          visible: false;
+
+          styles [
+            "planning-arrow",
+          ]
         }
 
-        ScrolledWindow {
-          vexpand: true;
-          hscrollbar-policy: never;
+        [overlay]
+        Image next_arrow {
+          icon-name: "go-next-symbolic";
+          halign: end;
+          valign: center;
+          margin-end: 26;
+          visible: false;
 
-          child: Box weeks_box {
-            orientation: vertical;
-            margin-start: 6;
-            margin-end: 22; // Issue #7: room for the scrollbar, so it never covers the end of the tasks
-            margin-bottom: 6;
-          };
+          styles [
+            "planning-arrow",
+          ]
         }
       };
     };
