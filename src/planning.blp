@@ -20,7 +20,7 @@ template $ErrandsPlanning: Adw.BreakpointBin {
 
     [top]
     Adw.HeaderBar header_bar {
-      title-widget: Adw.WindowTitle title {
+      title-widget: Adw.WindowTitle {
         title: _("Planning");
       };
 
@@ -31,13 +31,14 @@ template $ErrandsPlanning: Adw.BreakpointBin {
       }
     }
 
+    // The month or week shown stays centered, whatever the size of the buttons on each side
     [top]
-    Box {
-      spacing: 6;
+    CenterBox {
       margin-start: 6;
       margin-end: 6;
       margin-bottom: 6;
 
+      [start]
       Box {
         styles [
           "linked",
@@ -61,37 +62,49 @@ template $ErrandsPlanning: Adw.BreakpointBin {
         }
       }
 
-      Box {
-        hexpand: true;
-      }
+      [center]
+      Label period_label {
+        margin-start: 6;
+        margin-end: 6;
+        ellipsize: end;
 
-      // Issue #8: show the task list below the planning
-      ToggleButton tasks_btn {
-        icon-name: "errands-list-symbolic";
-        tooltip-text: _("Show / Hide Task List");
-        toggled => $on_tasks_toggled_cb(template);
-      }
-
-      DropDown list_dropdown {
-        tooltip-text: _("Task List");
-        notify::selected => $on_list_selected_cb(template);
-      }
-
-      Box {
         styles [
-          "linked",
+          "heading",
         ]
+      }
 
-        ToggleButton week_btn {
-          label: _("Week");
-          toggled => $on_view_toggled_cb(template);
+      [end]
+      Box {
+        spacing: 6;
+
+        // Issue #8: show the task list below the planning
+        ToggleButton tasks_btn {
+          icon-name: "errands-list-symbolic";
+          tooltip-text: _("Show / Hide Task List");
+          toggled => $on_tasks_toggled_cb(template);
         }
 
-        ToggleButton month_btn {
-          label: _("Month");
-          group: week_btn;
-          active: true;
-          toggled => $on_view_toggled_cb(template);
+        DropDown list_dropdown {
+          tooltip-text: _("Task List");
+          notify::selected => $on_list_selected_cb(template);
+        }
+
+        Box {
+          styles [
+            "linked",
+          ]
+
+          ToggleButton week_btn {
+            label: _("Week");
+            toggled => $on_view_toggled_cb(template);
+          }
+
+          ToggleButton month_btn {
+            label: _("Month");
+            group: week_btn;
+            active: true;
+            toggled => $on_view_toggled_cb(template);
+          }
         }
       }
     }

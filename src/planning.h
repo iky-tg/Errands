@@ -14,7 +14,7 @@ G_DECLARE_FINAL_TYPE(ErrandsPlanning, errands_planning, ERRANDS, PLANNING, AdwBr
 struct _ErrandsPlanning {
   AdwBreakpointBin parent_instance;
   GtkWidget *sidebar_btn;
-  AdwWindowTitle *title;
+  GtkWidget *period_label; // Month or week shown, next to the "Today" buttons
   GtkWidget *tasks_btn; // Issue #8: show / hide the task list below the planning
   GtkWidget *list_dropdown;
   GtkWidget *week_btn;

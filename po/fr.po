@@ -975,6 +975,12 @@ msgstr "Toutes les listes"
 msgid "Mark as Completed"
 msgstr "Marquer comme terminée"
 
+msgid "Show Main Task Name"
+msgstr "Afficher le nom de la tâche principale"
+
+msgid "Hide Main Task Name"
+msgstr "Masquer le nom de la tâche principale"
+
 msgid "Unschedule"
 msgstr "Annuler la programmation"
 

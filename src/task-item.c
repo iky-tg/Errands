@@ -979,6 +979,10 @@ gboolean errands_task_item_get_completed(ErrandsTaskItem *self) { return self->c
 gboolean errands_task_item_get_cancelled(ErrandsTaskItem *self) { return self->cancelled; }
 gboolean errands_task_item_get_active(ErrandsTaskItem *self) { return self->active; }
 gboolean errands_task_item_get_paused(ErrandsTaskItem *self) { return self->paused; } // Fork
+// Fork (issue #9): show the parent's title in the planning
+gboolean errands_task_item_get_planning_parent(ErrandsTaskItem *self) {
+  return self->ical && errands_data_get_planning_parent(self->ical);
+}
 
 // Fork: manual order. Tasks never ordered by hand get minus their creation time,
 // so they come first, newest at the top (like new tasks in the default sort).
@@ -1081,6 +1085,12 @@ void errands_task_item_set_cancelled(ErrandsTaskItem *self, gboolean cancelled) 
 void errands_task_item_set_active(ErrandsTaskItem *self, gboolean active) { g_object_set(self, "active", active, NULL); }
 // Fork
 void errands_task_item_set_paused(ErrandsTaskItem *self, gboolean paused) { g_object_set(self, "paused", paused, NULL); }
+// Fork (issue #9)
+void errands_task_item_set_planning_parent(ErrandsTaskItem *self, gboolean value) {
+  if (!self->ical || errands_task_item_get_planning_parent(self) == value) return;
+  errands_data_set_planning_parent(self->ical, value);
+  save_and_push(self);
+}
 void errands_task_item_set_search_matched(ErrandsTaskItem *self, gboolean matched) {
   g_object_set(self, "search-matched", matched, NULL);
 }

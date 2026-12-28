@@ -245,6 +245,12 @@ bool errands_data_get_paused(icalcomponent *ical) {
   return STR_TO_BOOL(val);
 }
 
+// Fork (issue #9): no default value, so that reading it never adds the property to the task
+bool errands_data_get_planning_parent(icalcomponent *ical) {
+  const char *val = get_x_prop_value(ical, "X-ERRANDS-PLANNING-PARENT", NULL);
+  return val && STR_TO_BOOL(val);
+}
+
 bool errands_data_get_deleted(icalcomponent *ical) {
   const char *val = get_x_prop_value(ical, "X-ERRANDS-DELETED", "0");
   return STR_TO_BOOL(val);
@@ -313,6 +319,13 @@ void errands_data_set_active(icalcomponent *ical, bool value) {
 // Fork: mark a task as paused or not
 void errands_data_set_paused(icalcomponent *ical, bool value) {
   set_x_prop_value(ical, "X-ERRANDS-PAUSED", BOOL_TO_STR_NUM(value));
+  errands_data_set_synced(ical, false);
+  errands_data_set_changed(ical, icaltime_now());
+}
+
+// Fork (issue #9): the property is removed when the option is off
+void errands_data_set_planning_parent(icalcomponent *ical, bool value) {
+  set_x_prop_value(ical, "X-ERRANDS-PLANNING-PARENT", value ? "1" : NULL);
   errands_data_set_synced(ical, false);
   errands_data_set_changed(ical, icaltime_now());
 }

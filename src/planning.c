@@ -76,7 +76,7 @@ static void errands_planning_class_init(ErrandsPlanningClass *class) {
   g_type_ensure(ERRANDS_TYPE_TASK_PROPERTIES);
   gtk_widget_class_set_template_from_resource(wc, RESOURCE_PATH "/ui/planning.ui");
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, sidebar_btn);
-  gtk_widget_class_bind_template_child(wc, ErrandsPlanning, title);
+  gtk_widget_class_bind_template_child(wc, ErrandsPlanning, period_label);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, tasks_btn);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, list_dropdown);
   gtk_widget_class_bind_template_child(wc, ErrandsPlanning, week_btn);
@@ -248,9 +248,19 @@ static char *format_date(guint32 julian, const char *format) {
   return g_strdup(buf);
 }
 
+// Fork (issue #9): title shown in the planning: "main task : sub-task" if chosen for this sub-task.
+// The title of the task itself doesn't change.
+static char *get_planning_title(ErrandsTaskItem *item) {
+  const char *title = errands_task_item_get_title(item);
+  ErrandsTaskItem *parent = errands_task_item_get_parent(item);
+  const char *parent_title = parent ? errands_task_item_get_title(parent) : NULL;
+  if (!parent_title || !*parent_title || !errands_task_item_get_planning_parent(item)) return g_strdup(title ? title : "");
+  return g_strdup_printf("%s : %s", parent_title, title ? title : "");
+}
+
 static GtkWidget *create_task_bar(ErrandsPlanning *self, PlanningEntry *e, gboolean cut_left, gboolean cut_right,
                                   GHashTable *task_colors) {
-  const char *title = errands_task_item_get_title(e->item);
+  g_autofree char *title = get_planning_title(e->item);
   GtkWidget *label = gtk_label_new(title);
   // Fork: long titles go on several lines instead of being cut
   gtk_label_set_wrap(GTK_LABEL(label), TRUE);
@@ -430,15 +440,15 @@ void errands_planning_refresh(ErrandsPlanning *self) {
   g_date_set_julian(&fd, last);
   last += G_DATE_SUNDAY - g_date_get_weekday(&fd);
 
-  // Title: "December 2026" or "14 – 20 December 2026"
-  g_autofree char *subtitle = NULL;
-  if (self->month_view) subtitle = format_date(g_date_get_julian(&self->anchor), "%B %Y");
+  // Period: "December 2026" or "14 – 20 December 2026"
+  g_autofree char *period = NULL;
+  if (self->month_view) period = format_date(g_date_get_julian(&self->anchor), "%B %Y");
   else {
     g_autofree char *a = format_date(first, "%e %b");
     g_autofree char *b = format_date(last, "%e %b %Y");
-    subtitle = g_strdup_printf("%s – %s", g_strstrip(a), g_strstrip(b));
+    period = g_strdup_printf("%s – %s", g_strstrip(a), g_strstrip(b));
   }
-  adw_window_title_set_subtitle(self->title, subtitle);
+  gtk_label_set_text(GTK_LABEL(self->period_label), period);
 
   // Collect the planned tasks of the shown lists
   GArray *entries = g_array_new(FALSE, FALSE, sizeof(PlanningEntry));
@@ -616,6 +626,7 @@ static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self) {
 // Fork (issue #5): actions of the menu opened by a secondary click on a bar
 enum {
   MENU_PROPERTIES, // Open the task properties (same as a click on the bar)
+  MENU_PARENT,     // Sub-task: show or hide the main task's name before its own name
   MENU_UNSCHEDULE, // Remove the dates: the task stays in its list but leaves the planning
   MENU_COMPLETE,   // Mark the task as completed
   MENU_CANCEL,     // Mark the task as cancelled
@@ -636,6 +647,10 @@ static void on_menu_item_clicked_cb(GtkButton *btn, ErrandsPlanning *self) {
     errands_task_properties_show_properties(self->external_properties ? self->external_properties : self->properties,
                                             item);
     return;
+  case MENU_PARENT:
+    g_message("Planning: Toggle main task name for '%s'", errands_task_item_get_uid(item));
+    errands_task_item_set_planning_parent(item, !errands_task_item_get_planning_parent(item));
+    break;
   case MENU_UNSCHEDULE: {
     g_message("Planning: Unschedule task '%s'", errands_task_item_get_uid(item));
     icaltimetype none = icaltime_null_time();
@@ -665,7 +680,7 @@ static void on_menu_item_clicked_cb(GtkButton *btn, ErrandsPlanning *self) {
     if (state.main_window) errands_task_list_update(state.main_window->task_list);
   } break;
   }
-  // Unscheduled, completed, cancelled and deleted tasks are not planned anymore: redraw without it
+  // Redraw: new name, or without the task (unscheduled, completed, cancelled and deleted tasks are not planned anymore)
   errands_planning_tasks_changed();
 }
 
@@ -693,6 +708,11 @@ static void on_bar_menu_cb(GtkGestureClick *gesture, int n_press, double x, doub
 
   GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
   gtk_box_append(GTK_BOX(box), create_menu_item(self, item, MENU_PROPERTIES, "document-properties-symbolic", _("Properties")));
+  // Fork (issue #9): only for sub-tasks
+  if (errands_task_item_get_parent(item))
+    gtk_box_append(GTK_BOX(box), create_menu_item(self, item, MENU_PARENT, "errands-list-symbolic",
+                                                  errands_task_item_get_planning_parent(item) ? _("Hide Main Task Name")
+                                                                                              : _("Show Main Task Name")));
   gtk_box_append(GTK_BOX(box), create_menu_item(self, item, MENU_UNSCHEDULE, "errands-calendar-symbolic", _("Unschedule")));
   gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
   gtk_box_append(GTK_BOX(box), create_menu_item(self, item, MENU_COMPLETE, "object-select-symbolic", _("Mark as Completed")));
