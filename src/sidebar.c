@@ -303,6 +303,9 @@ static void on_sidebar_activated_cb(AdwSidebar *self, guint index, gpointer user
   adw_navigation_split_view_set_show_content(state.main_window->split_view, true);
   adw_overlay_split_view_set_show_sidebar(state.main_window->task_list->overlay_split_view, false);
   adw_overlay_split_view_set_show_sidebar(state.main_window->planning->overlay_split_view, false); // Fork
+  // Issue #12: the planning shown above the tasks follows the list
+  if (index != SIDEBAR_PLANNING_INDEX && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(task_list->planning_btn)))
+    errands_planning_show_list(ERRANDS_PLANNING(task_list->split_planning), task_list->item ? task_list->item->uid : NULL);
   gboolean collapsed = adw_navigation_split_view_get_collapsed(state.main_window->split_view);
   if (collapsed) adw_sidebar_set_selected(self, GTK_INVALID_LIST_POSITION);
 }
