@@ -4,6 +4,7 @@
 #include "planning.h"
 #include "config.h"
 #include "data.h"
+#include "planning-log.h"
 #include "settings.h"
 #include "state.h"
 #include "task-item.h"
@@ -43,7 +44,9 @@ static void on_bar_clicked_cb(GtkButton *bar, ErrandsPlanning *self);
 static void on_bar_menu_cb(GtkGestureClick *gesture, int n_press, double x, double y, ErrandsPlanning *self);
 static GdkContentProvider *on_drag_prepare_cb(GtkDragSource *source, double x, double y, ErrandsPlanning *self);
 static void on_drag_begin_cb(GtkDragSource *source, GdkDrag *drag, ErrandsPlanning *self);
+static gboolean on_drag_cancel_cb(GtkDragSource *source, GdkDrag *drag, GdkDragCancelReason reason, ErrandsPlanning *self);
 static void on_drag_end_cb(GtkDragSource *source, GdkDrag *drag, gboolean delete_data, ErrandsPlanning *self);
+static gboolean on_calendar_event_cb(GtkEventControllerLegacy *ctrl, GdkEvent *event, ErrandsPlanning *self);
 static GdkDragAction on_drop_motion_cb(GtkDropTarget *target, double x, double y, ErrandsPlanning *self);
 static void on_drop_leave_cb(GtkDropTarget *target, ErrandsPlanning *self);
 static void setup_arrows(ErrandsPlanning *self);
@@ -61,10 +64,6 @@ static void dispose(GObject *gobject) {
   instances = g_slist_remove(instances, self);
   g_clear_handle_id(&self->refresh_id, g_source_remove);
   g_clear_handle_id(&self->arrow_timeout_id, g_source_remove);
-  if (self->css_provider) {
-    gtk_style_context_remove_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(self->css_provider));
-    g_clear_object(&self->css_provider);
-  }
   g_clear_pointer(&self->list_uids, g_ptr_array_unref);
   gtk_widget_dispose_template(GTK_WIDGET(gobject), ERRANDS_TYPE_PLANNING);
   G_OBJECT_CLASS(errands_planning_parent_class)->dispose(gobject);
@@ -120,15 +119,20 @@ static void errands_planning_init(ErrandsPlanning *self) {
   }
 
   setup_arrows(self);
-  self->css_provider = gtk_css_provider_new();
-  gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(self->css_provider),
-                                             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+  // Issue #10: know when a mouse button is down, to not redraw the calendar under it
+  GtkEventController *events = gtk_event_controller_legacy_new();
+  gtk_event_controller_set_propagation_phase(events, GTK_PHASE_CAPTURE);
+  g_signal_connect(events, "event", G_CALLBACK(on_calendar_event_cb), self);
+  gtk_widget_add_controller(self->weeks_box, events);
   instances = g_slist_prepend(instances, self);
   g_signal_connect(self, "map", G_CALLBACK(on_map_cb), NULL);
   g_message("Planning: Created");
 }
 
 // ---------- PRIVATE FUNCTIONS ---------- //
+
+// Which planning it is, for the log
+static const char *planning_name(ErrandsPlanning *self) { return self->external_properties ? "split" : "page"; }
 
 // Convert a task date to a julian day. Returns 0 if there is no date.
 static guint32 ical_to_julian(icaltimetype t) {
@@ -183,8 +187,24 @@ static gint compare_entries(gconstpointer a, gconstpointer b) {
 }
 
 // One CSS class per task list (light background with the list color on the left),
-// and one per task color (same look as the task cards in the lists)
-static void update_colors(ErrandsPlanning *self, GHashTable *task_colors) {
+// and one per task color (same look as the task cards in the lists).
+// Issue #11: these styles apply to the whole app, so all the plannings share them, and the colors met before are kept.
+// With one set of styles per planning, the list colors of one replaced the task colors of the other.
+static void update_colors(GHashTable *task_colors) {
+  static GtkCssProvider *provider = NULL;
+  static GHashTable *known_colors = NULL;
+  static char *loaded_css = NULL;
+  if (!provider) {
+    provider = gtk_css_provider_new();
+    gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(provider),
+                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+    known_colors = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  }
+  GHashTableIter iter;
+  gpointer key;
+  g_hash_table_iter_init(&iter, task_colors);
+  while (g_hash_table_iter_next(&iter, &key, NULL)) g_hash_table_add(known_colors, g_strdup(key));
+
   g_autoptr(GString) css = g_string_new("");
   GListModel *lists = G_LIST_MODEL(task_lists_model);
   for (guint i = 0; i < g_list_model_get_n_items(lists); i++) {
@@ -197,9 +217,7 @@ static void update_colors(ErrandsPlanning *self, GHashTable *task_colors) {
                            (int)(list->color.red * 255), (int)(list->color.green * 255), (int)(list->color.blue * 255));
   }
   // Task colors come after the list colors, so they win
-  GHashTableIter iter;
-  gpointer key;
-  g_hash_table_iter_init(&iter, task_colors);
+  g_hash_table_iter_init(&iter, known_colors);
   while (g_hash_table_iter_next(&iter, &key, NULL)) {
     GdkRGBA rgba;
     if (!gdk_rgba_parse(&rgba, key)) continue;
@@ -210,7 +228,10 @@ static void update_colors(ErrandsPlanning *self, GHashTable *task_colors) {
                            "border-left: none; }\n",
                            r, g, b, r, g, b, brightness < 0.6 ? "white" : "black");
   }
-  gtk_css_provider_load_from_string(self->css_provider, css->str);
+  if (g_strcmp0(css->str, loaded_css) == 0) return;
+  gtk_css_provider_load_from_string(provider, css->str);
+  g_free(loaded_css);
+  loaded_css = g_strdup(css->str);
 }
 
 // Fill the dropdown with "All Lists" and the task lists, keeping the current choice
@@ -332,6 +353,7 @@ static GtkWidget *create_task_bar(ErrandsPlanning *self, PlanningEntry *e, gbool
   gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(drag), GTK_PHASE_CAPTURE);
   g_signal_connect(drag, "prepare", G_CALLBACK(on_drag_prepare_cb), self);
   g_signal_connect(drag, "drag-begin", G_CALLBACK(on_drag_begin_cb), self);
+  g_signal_connect(drag, "drag-cancel", G_CALLBACK(on_drag_cancel_cb), self);
   g_signal_connect(drag, "drag-end", G_CALLBACK(on_drag_end_cb), self);
   gtk_widget_add_controller(bar, GTK_EVENT_CONTROLLER(drag));
   return bar;
@@ -462,6 +484,8 @@ void errands_planning_refresh(ErrandsPlanning *self) {
   g_array_sort(entries, compare_entries);
 
   // Rebuild the weeks
+  errands_planning_log("%s: redraw (button down: %d, dragging: %d)", planning_name(self), self->pressed,
+                       self->drag_task_start != 0);
   self->preview_from = self->preview_to = 0;
   GtkWidget *child;
   while ((child = gtk_widget_get_first_child(self->weeks_box))) gtk_box_remove(GTK_BOX(self->weeks_box), child);
@@ -472,7 +496,7 @@ void errands_planning_refresh(ErrandsPlanning *self) {
   g_autoptr(GHashTable) task_colors = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
   for (guint32 ws = first; ws <= last; ws += 7)
     gtk_box_append(GTK_BOX(self->weeks_box), create_week(self, ws, month, today, entries, task_colors));
-  update_colors(self, task_colors);
+  update_colors(task_colors);
 
   g_message("Planning: %u planned tasks shown", entries->len);
   g_array_unref(entries);
@@ -550,6 +574,8 @@ static void on_tasks_toggled_cb(ErrandsPlanning *self, GtkToggleButton *btn) {
 static gboolean delayed_refresh_cb(gpointer data) {
   ErrandsPlanning *self = ERRANDS_PLANNING(data);
   if (self->drag_task_start) return G_SOURCE_CONTINUE; // A bar is being dragged: wait until it's dropped
+  // Issue #10: a redraw between the click and the start of the drag replaces the bar, and the drag never starts
+  if (self->pressed) return G_SOURCE_CONTINUE;
   self->refresh_id = 0;
   errands_planning_refresh(self);
   return G_SOURCE_REMOVE;
@@ -570,6 +596,7 @@ void errands_planning_tasks_changed(void) {
 
 // Shown again after tasks changed while it was hidden
 static void on_map_cb(ErrandsPlanning *self) {
+  errands_planning_log("%s: shown", planning_name(self));
   if (!self->dirty) return;
   self->dirty = FALSE;
   errands_planning_show(self);
@@ -761,6 +788,9 @@ static GdkContentProvider *on_drag_prepare_cb(GtkDragSource *source, double x, d
   if (!end) end = start;
   self->drag_task_start = MIN(start, end);
   self->drag_task_end = MAX(start, end);
+  errands_planning_log("%s: drag prepared (mode %d, task %.8s, days %u-%u, grabbed day %u)", planning_name(self),
+                       self->drag_mode, errands_task_item_get_uid(item), self->drag_task_start, self->drag_task_end,
+                       self->drag_day);
   GValue value = G_VALUE_INIT;
   g_value_init(&value, ERRANDS_TYPE_TASK_ITEM);
   g_value_set_object(&value, item);
@@ -775,6 +805,7 @@ static void set_preview(ErrandsPlanning *self, guint32 from, guint32 to) {
   if (from == self->preview_from && to == self->preview_to) return;
   self->preview_from = from;
   self->preview_to = to;
+  errands_planning_log("%s: days shown under the pointer: %u-%u", planning_name(self), from, to);
   for (GtkWidget *grid = gtk_widget_get_first_child(self->weeks_box); grid; grid = gtk_widget_get_next_sibling(grid))
     for (int col = 0; col < 7; col++) {
       char key[8];
@@ -843,7 +874,33 @@ static void setup_arrows(ErrandsPlanning *self) {
   }
 }
 
+// Issue #10: follow the mouse buttons on the calendar. Doesn't stop the event.
+static gboolean on_calendar_event_cb(GtkEventControllerLegacy *ctrl, GdkEvent *event, ErrandsPlanning *self) {
+  switch (gdk_event_get_event_type(event)) {
+  case GDK_BUTTON_PRESS:
+    self->pressed = TRUE;
+    errands_planning_log("%s: button %u down", planning_name(self), gdk_button_event_get_button(event));
+    break;
+  case GDK_BUTTON_RELEASE:
+    self->pressed = FALSE;
+    errands_planning_log("%s: button %u up", planning_name(self), gdk_button_event_get_button(event));
+    break;
+  case GDK_MOTION_NOTIFY:
+    // The release can be missed (outside of the calendar, menu open...): the pointer moves without any button
+    if (self->pressed &&
+        !(gdk_event_get_modifier_state(event) & (GDK_BUTTON1_MASK | GDK_BUTTON2_MASK | GDK_BUTTON3_MASK))) {
+      self->pressed = FALSE;
+      errands_planning_log("%s: button up (seen later)", planning_name(self));
+    }
+    break;
+  default: break;
+  }
+  return GDK_EVENT_PROPAGATE;
+}
+
 static void on_drag_begin_cb(GtkDragSource *source, GdkDrag *drag, ErrandsPlanning *self) {
+  self->pressed = FALSE; // From now on, drag_task_start tells that the calendar is in use
+  errands_planning_log("%s: drag started", planning_name(self));
   GtkWidget *bar = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
   if (self->drag_mode == DRAG_MOVE) {
     // Moving: the bar follows the pointer
@@ -859,8 +916,18 @@ static void on_drag_begin_cb(GtkDragSource *source, GdkDrag *drag, ErrandsPlanni
   }
 }
 
+static gboolean on_drag_cancel_cb(GtkDragSource *source, GdkDrag *drag, GdkDragCancelReason reason, ErrandsPlanning *self) {
+  errands_planning_log("%s: drag cancelled (%s)", planning_name(self),
+                       reason == GDK_DRAG_CANCEL_NO_TARGET        ? "not dropped on a day"
+                       : reason == GDK_DRAG_CANCEL_USER_CANCELLED ? "by the user"
+                                                                  : "error");
+  return FALSE; // Usual animation
+}
+
 // Drag finished (dropped or cancelled): forget the grabbed day
 static void on_drag_end_cb(GtkDragSource *source, GdkDrag *drag, gboolean delete_data, ErrandsPlanning *self) {
+  errands_planning_log("%s: drag finished", planning_name(self));
+  self->pressed = FALSE;
   self->drag_day = 0;
   self->drag_mode = DRAG_MOVE;
   self->drag_task_start = self->drag_task_end = 0;
@@ -876,36 +943,33 @@ static icaltimetype date_on_day(icaltimetype date, icaltimetype other, guint32 d
   return base;
 }
 
-// Change only the start or only the end of the task. The start never goes after the end.
+// Pull one edge of the task to `day`. Issue #10: an edge pulled past the other one extends the task on that side
+// (a task on Tuesday whose left edge goes to Thursday: Tuesday to Thursday).
 static gboolean resize_task(ErrandsTaskItem *item, int mode, guint32 day) {
   icaltimetype start = errands_task_item_get_dtstart(item);
   icaltimetype due = errands_task_item_get_dtend(item);
-  if (icaltime_is_null_time(start) && icaltime_is_null_time(due)) return FALSE;
   guint32 start_day = ical_to_julian(start), due_day = ical_to_julian(due);
-  if (mode == DRAG_START) {
-    if (due_day && day > due_day) day = due_day;
-    if (day == start_day) return FALSE;
-    g_message("Planning: Change start of task '%s'", errands_task_item_get_uid(item));
-    icaltimetype new_start = date_on_day(start, due, day);
-    errands_task_item_set_dtstart(item, &new_start);
-  } else {
-    if (start_day && day < start_day) day = start_day;
-    if (day == due_day) return FALSE;
-    g_message("Planning: Change due date of task '%s'", errands_task_item_get_uid(item));
-    icaltimetype new_due = date_on_day(due, start, day);
-    errands_task_item_set_dtend(item, &new_due);
-  }
+  if (!start_day && !due_day) return FALSE;
+  // Days of the task, as drawn. The edge that isn't pulled stays there.
+  guint32 first = start_day ? start_day : due_day, last = due_day ? due_day : start_day;
+  guint32 fixed = mode == DRAG_START ? MAX(first, last) : MIN(first, last);
+  guint32 new_first = MIN(day, fixed), new_last = MAX(day, fixed);
+  if (new_first == first && new_last == last) return FALSE;
+  g_message("Planning: Change dates of task '%s'", errands_task_item_get_uid(item));
+  icaltimetype new_start = date_on_day(start, due, new_first);
+  icaltimetype new_due = date_on_day(due, start, new_last);
+  if (new_first != start_day) errands_task_item_set_dtstart(item, &new_start);
+  if (new_last != due_day) errands_task_item_set_dtend(item, &new_due);
   return TRUE;
 }
-
 
 static GdkDragAction on_drop_motion_cb(GtkDropTarget *target, double x, double y, ErrandsPlanning *self) {
   GtkWidget *grid = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
   guint32 day = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(grid), "week-start")) + column_at(grid, x);
   guint32 s = self->drag_task_start, e = self->drag_task_end;
   if (!s || !self->drag_day) set_preview(self, day, day); // Task dragged from elsewhere
-  else if (self->drag_mode == DRAG_START) set_preview(self, MIN(day, e), e);
-  else if (self->drag_mode == DRAG_END) set_preview(self, s, MAX(day, s));
+  else if (self->drag_mode == DRAG_START) set_preview(self, MIN(day, e), MAX(day, e));
+  else if (self->drag_mode == DRAG_END) set_preview(self, MIN(day, s), MAX(day, s));
   else set_preview(self, s + (day - self->drag_day), e + (day - self->drag_day));
   return GDK_ACTION_MOVE;
 }
@@ -924,6 +988,8 @@ static gboolean on_drop_cb(GtkDropTarget *target, const GValue *value, double x,
   ErrandsTaskItem *item = g_value_get_object(value);
   GtkWidget *grid = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
   guint32 day = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(grid), "week-start")) + column_at(grid, x);
+  errands_planning_log("%s: dropped on day %u (mode %d, grabbed day %u)", planning_name(self), day, self->drag_mode,
+                       self->drag_day);
   // Dragged by an edge: change only the start or the end
   if (self->drag_mode != DRAG_MOVE) {
     int mode = self->drag_mode;

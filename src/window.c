@@ -3,6 +3,7 @@
 
 #include "window.h"
 #include "config.h"
+#include "planning-log.h"
 #include "settings.h"
 #include "state.h"
 #include "task-list.h"
@@ -55,6 +56,7 @@ static void errands_window_init(ErrandsWindow *self) {
 // Fork: remember the maximized state while the window is still shown
 static gboolean on_close_request_cb(ErrandsWindow *self) {
   errands_window_save_state();
+  errands_planning_log("window closed or hidden"); // Issue #10
   return FALSE; // Let the window close (or hide)
 }
 
@@ -66,6 +68,7 @@ void errands_window_show(void) {
   if (!state.main_window) return;
   if (errands_settings_get_maximized(state.settings)) gtk_window_maximize(GTK_WINDOW(state.main_window));
   gtk_window_present(GTK_WINDOW(state.main_window));
+  errands_planning_log("window shown"); // Issue #10
 }
 
 // Fork: save the window state (maximized or not) and write the settings to disk.

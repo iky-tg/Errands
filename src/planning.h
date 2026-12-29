@@ -31,11 +31,11 @@ struct _ErrandsPlanning {
   gboolean month_view;  // TRUE: month, FALSE: week
   GPtrArray *list_uids; // Dropdown entries: NULL for "All Lists", then one uid per list
   gboolean updating_dropdown;
-  GtkCssProvider *css_provider; // Colors of the task lists
   guint32 drag_day;             // Day of the bar where the dragged task was grabbed
   int drag_mode;                // What the drag does: move the task, or change its start or end
   guint32 drag_task_start;      // Days of the dragged task (julian), for the preview
   guint32 drag_task_end;
+  gboolean pressed;             // Issue #10: a mouse button is down on the calendar
   guint32 preview_from;         // Days highlighted while dragging (where the task would go)
   guint32 preview_to;
   GtkWidget *header_bar;                   // Hidden when the planning is shown above the task list
