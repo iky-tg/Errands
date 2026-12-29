@@ -251,6 +251,12 @@ bool errands_data_get_planning_parent(icalcomponent *ical) {
   return val && STR_TO_BOOL(val);
 }
 
+// Fork (issue #13): no default value either
+bool errands_data_get_color_sub_tasks(icalcomponent *ical) {
+  const char *val = get_x_prop_value(ical, "X-ERRANDS-COLOR-SUBTASKS", NULL);
+  return val && STR_TO_BOOL(val);
+}
+
 bool errands_data_get_deleted(icalcomponent *ical) {
   const char *val = get_x_prop_value(ical, "X-ERRANDS-DELETED", "0");
   return STR_TO_BOOL(val);
@@ -326,6 +332,13 @@ void errands_data_set_paused(icalcomponent *ical, bool value) {
 // Fork (issue #9): the property is removed when the option is off
 void errands_data_set_planning_parent(icalcomponent *ical, bool value) {
   set_x_prop_value(ical, "X-ERRANDS-PLANNING-PARENT", value ? "1" : NULL);
+  errands_data_set_synced(ical, false);
+  errands_data_set_changed(ical, icaltime_now());
+}
+
+// Fork (issue #13): the property is removed when the option is off
+void errands_data_set_color_sub_tasks(icalcomponent *ical, bool value) {
+  set_x_prop_value(ical, "X-ERRANDS-COLOR-SUBTASKS", value ? "1" : NULL);
   errands_data_set_synced(ical, false);
   errands_data_set_changed(ical, icaltime_now());
 }

@@ -223,8 +223,8 @@ static inline void set_item(ErrandsTaskProperties *self, ErrandsTaskItem *item) 
   if (curr_color) gdk_rgba_parse(&color, curr_color);
   errands_color_button_set_rgba(self->color, &color);
   gtk_widget_set_visible(GTK_WIDGET(self->reset_color_btn), curr_color != NULL);
-  // Fork: "Apply to Sub-Tasks" switch, off by default, only for tasks with sub-tasks
-  adw_switch_row_set_active(self->color_sub_tasks_row, FALSE);
+  // Fork: "Apply to Sub-Tasks" switch, as chosen for this task (issue #13), only for tasks with sub-tasks
+  adw_switch_row_set_active(self->color_sub_tasks_row, errands_task_item_get_color_sub_tasks(item));
   gtk_widget_set_visible(GTK_WIDGET(self->color_sub_tasks_row),
                          g_list_model_get_n_items(errands_task_item_get_children_model(item)) > 0);
 
@@ -328,6 +328,15 @@ static void set_color_recursive(ErrandsTaskItem *item, const char *color) {
   }
 }
 
+// Fork (issue #13): same color, whatever the way it is written. The color button can round it by one step.
+static gboolean same_color(const char *a, const char *b) {
+  if (!a || !b) return a == b;
+  GdkRGBA ca, cb;
+  if (!gdk_rgba_parse(&ca, a) || !gdk_rgba_parse(&cb, b)) return g_str_equal(a, b);
+  const float step = 1.5f / 255;
+  return ABS(ca.red - cb.red) < step && ABS(ca.green - cb.green) < step && ABS(ca.blue - cb.blue) < step;
+}
+
 // Write the start and due dates chosen in the panel to the task, if they changed
 static void apply_dates(ErrandsTaskProperties *self) {
   if (!self->item || self->loading) return;
@@ -409,12 +418,16 @@ void errands_task_properties_close(ErrandsTaskProperties *self) {
   // Color
   GdkRGBA rgba = errands_color_button_get_rgba(self->color);
   const char *color = gdk_rgba_to_str(&rgba);
+  g_autofree char *old_color = g_strdup(errands_task_item_get_color(self->item));
   errands_task_item_set_color(self->item, color);
-  // Fork: copy the task's color to all its sub-tasks, at every level
-  if (adw_switch_row_get_active(self->color_sub_tasks_row)) {
+  // Fork: copy the task's color to all its sub-tasks, at every level.
+  // Issue #13: the switch is remembered. The color is copied only when the switch is turned on or when the color changes:
+  // just opening the properties must not replace the color chosen by hand for a sub-task.
+  gboolean color_sub_tasks = adw_switch_row_get_active(self->color_sub_tasks_row);
+  gboolean turned_on = color_sub_tasks && !errands_task_item_get_color_sub_tasks(self->item);
+  errands_task_item_set_color_sub_tasks(self->item, color_sub_tasks);
+  if (turned_on || (color_sub_tasks && !same_color(old_color, errands_task_item_get_color(self->item))))
     set_color_recursive(self->item, errands_task_item_get_color(self->item));
-    adw_switch_row_set_active(self->color_sub_tasks_row, FALSE);
-  }
 
   // Notes
   GtkTextIter start, end;

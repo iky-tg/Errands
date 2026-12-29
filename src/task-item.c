@@ -983,6 +983,10 @@ gboolean errands_task_item_get_paused(ErrandsTaskItem *self) { return self->paus
 gboolean errands_task_item_get_planning_parent(ErrandsTaskItem *self) {
   return self->ical && errands_data_get_planning_parent(self->ical);
 }
+// Fork (issue #13): the sub-tasks follow the color of this task
+gboolean errands_task_item_get_color_sub_tasks(ErrandsTaskItem *self) {
+  return self->ical && errands_data_get_color_sub_tasks(self->ical);
+}
 
 // Fork: manual order. Tasks never ordered by hand get minus their creation time,
 // so they come first, newest at the top (like new tasks in the default sort).
@@ -1089,6 +1093,12 @@ void errands_task_item_set_paused(ErrandsTaskItem *self, gboolean paused) { g_ob
 void errands_task_item_set_planning_parent(ErrandsTaskItem *self, gboolean value) {
   if (!self->ical || errands_task_item_get_planning_parent(self) == value) return;
   errands_data_set_planning_parent(self->ical, value);
+  save_and_push(self);
+}
+// Fork (issue #13)
+void errands_task_item_set_color_sub_tasks(ErrandsTaskItem *self, gboolean value) {
+  if (!self->ical || errands_task_item_get_color_sub_tasks(self) == value) return;
+  errands_data_set_color_sub_tasks(self->ical, value);
   save_and_push(self);
 }
 void errands_task_item_set_search_matched(ErrandsTaskItem *self, gboolean matched) {
