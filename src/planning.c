@@ -65,6 +65,7 @@ static void dispose(GObject *gobject) {
   g_clear_handle_id(&self->refresh_id, g_source_remove);
   g_clear_handle_id(&self->arrow_timeout_id, g_source_remove);
   g_clear_pointer(&self->list_uids, g_ptr_array_unref);
+  g_clear_pointer(&self->split_list_uid, g_free);
   gtk_widget_dispose_template(GTK_WIDGET(gobject), ERRANDS_TYPE_PLANNING);
   G_OBJECT_CLASS(errands_planning_parent_class)->dispose(gobject);
 }
@@ -234,10 +235,15 @@ static void update_colors(GHashTable *task_colors) {
   loaded_css = g_strdup(css->str);
 }
 
+// Issue #12: above the task list, the planning has its own list. Opened from the planning page (issue #8),
+// it follows the choice of that page.
+static gboolean has_own_list(ErrandsPlanning *self) { return self->external_properties && !self->split_from_page; }
+
 // Fill the dropdown with "All Lists" and the task lists, keeping the current choice
 static void update_dropdown(ErrandsPlanning *self) {
   // The list chosen last time (also after a restart), "" for all lists
-  g_autofree char *current = g_strdup(errands_settings_get_planning_list_uid(state.settings));
+  g_autofree char *current = g_strdup(has_own_list(self) ? self->split_list_uid
+                                                        : errands_settings_get_planning_list_uid(state.settings));
   if (current && !*current) g_clear_pointer(&current, g_free);
 
   g_ptr_array_set_size(self->list_uids, 0);
@@ -610,6 +616,12 @@ void errands_planning_show(ErrandsPlanning *self) {
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(self->month_view ? self->month_btn : self->week_btn), TRUE);
   update_dropdown(self);
   errands_planning_refresh(self);
+}
+
+void errands_planning_show_list(ErrandsPlanning *self, const char *uid) {
+  g_free(self->split_list_uid);
+  self->split_list_uid = g_strdup(uid);
+  errands_planning_show(self);
 }
 
 // ---------- SIGNAL HANDLERS ---------- //
@@ -1054,7 +1066,10 @@ static void on_list_selected_cb(ErrandsPlanning *self) {
   // Remember the choice
   guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(self->list_dropdown));
   const char *uid = selected < self->list_uids->len ? g_ptr_array_index(self->list_uids, selected) : NULL;
-  errands_settings_set_planning_list_uid(state.settings, uid ? uid : "");
+  if (has_own_list(self)) {
+    g_free(self->split_list_uid);
+    self->split_list_uid = g_strdup(uid);
+  } else errands_settings_set_planning_list_uid(state.settings, uid ? uid : "");
   if (self->split_from_page) show_chosen_list(self); // Issue #8: the tasks below follow the choice
   errands_planning_refresh(self);
 }

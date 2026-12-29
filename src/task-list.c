@@ -1146,7 +1146,10 @@ static void on_planning_toggled_cb(ErrandsTaskList *self, GtkToggleButton *btn) 
     }
     return;
   }
-  errands_planning_show(ERRANDS_PLANNING(self->split_planning));
+  ErrandsPlanning *planning = ERRANDS_PLANNING(self->split_planning);
+  if (planning->split_from_page) errands_planning_show(planning);
+  // Issue #12: start with the list shown below (all lists on the "All" and "Today" pages)
+  else errands_planning_show_list(planning, self->item ? self->item->uid : NULL);
   // Half of the height for each part (the separator can then be moved by hand)
   int height = gtk_widget_get_height(GTK_WIDGET(self->tasks_paned));
   // Issue #8: this page was never shown yet: use the height of the page it replaces

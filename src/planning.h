@@ -31,6 +31,7 @@ struct _ErrandsPlanning {
   gboolean month_view;  // TRUE: month, FALSE: week
   GPtrArray *list_uids; // Dropdown entries: NULL for "All Lists", then one uid per list
   gboolean updating_dropdown;
+  char *split_list_uid; // Issue #12: list chosen in the split view, NULL for all lists. The planning page has its own choice.
   guint32 drag_day;             // Day of the bar where the dragged task was grabbed
   int drag_mode;                // What the drag does: move the task, or change its start or end
   guint32 drag_task_start;      // Days of the dragged task (julian), for the preview
@@ -50,6 +51,8 @@ struct _ErrandsPlanning {
 
 // Refresh and show the planning (called when the sidebar item is activated)
 void errands_planning_show(ErrandsPlanning *self);
+// Issue #12: show the planning on the list `uid` (NULL: all lists), without changing the list of the planning page
+void errands_planning_show_list(ErrandsPlanning *self, const char *uid);
 // Rebuild the calendar (for example after a task changed)
 void errands_planning_refresh(ErrandsPlanning *self);
 // Fork: planning shown above the task list: no header bar, tasks open in `properties`
